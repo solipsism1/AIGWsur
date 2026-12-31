@@ -61,6 +61,8 @@
 !scripts/verify_mode_model.py
 !scripts/generate_mode_dataset.py
 !scripts/train_modes.py
+!scripts/train_dynamics.py
+!scripts/eval_dynamics.py
 !scripts/eval_modes.py
 !scripts/fisher_modes.py
 !scripts/finetune_modes_match.py
@@ -89,6 +91,7 @@
 # --- Trained weights + compression basis (release artifacts) ---
 !runs/
 /runs/*
+!runs/dynamics_v1/
 !runs/modes_m5_600k_ft/
 !runs/modes_m5_600k_ft/best_model.pt
 !runs/modes_m5_600k_ft/norm_stats.npz
