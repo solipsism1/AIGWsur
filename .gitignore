@@ -39,6 +39,8 @@
 !src/evaluation/
 !src/evaluation/__init__.py
 !src/evaluation/compute_matches.py
+!src/evaluation/sky_mismatch.py
+!src/dynamics/
 !src/utils/
 !src/utils/__init__.py
 !src/utils/checkpoints.py
