@@ -1,6 +1,10 @@
 """Cross-injection NUTS recovery: inject the TRUE NRSur waveform, recover with the
-differentiable surrogate likelihood. Zero-noise (Asimov) so any posterior offset
-from the injected values is *pure surrogate systematic*, not noise scatter.
+differentiable surrogate likelihood. Zero-noise (Asimov) so posterior offsets from the
+injected values are not noise scatter.
+
+This is a short single chain started at the injected point: it shows that the gradients
+drive NUTS end to end, but it does not converge (about 10-20 effective draws per
+parameter, one posterior peak, a hard wall at phi = 0). Use run_hmc_chains.py for offsets.
 
 Data and template share the identical analytic SWSH projection; only the intrinsic
 mode content differs (true NRSur modes vs network prediction). So this isolates the

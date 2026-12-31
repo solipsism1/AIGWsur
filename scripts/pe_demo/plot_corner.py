@@ -1,8 +1,9 @@
-"""Corner plot + bias table for the cross-injection NUTS recovery.
+"""Corner plot + bias table for the cross-injection recovery (paper Appendix A).
 
-Reads scripts/pe_demo/out/nuts_samples.npz and overlays the injected truth.
-Bias is reported in units of the marginal posterior sigma (the figure of merit:
-|posterior mean - injected| / posterior std). <~1 sigma => no significant bias.
+Reads the many-chain HMC output of run_hmc_chains.py: the true NRSur7dq4 injection and,
+for comparison, the control in which the surrogate's own waveform is injected (a perfect
+template, so its offsets are prior volume rather than waveform error).
+Bias is (posterior mean - injected) / posterior std.
 """
 from __future__ import annotations
 import os
@@ -10,54 +11,52 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 import corner
 
-NPZ = "scripts/pe_demo/out/nuts_samples.npz"
-SAMPLED = ["q", "chi1z", "chi2z", "iota", "lndL", "tc", "phi"]
+OUTDIR = "scripts/pe_demo/out"
+FIGURE = "paper/pe_corner.png"
 LABELS = {"q": r"$q$", "chi1z": r"$\chi_{1z}$", "chi2z": r"$\chi_{2z}$",
           "iota": r"$\iota$", "lndL": r"$\ln d_L$", "tc": r"$t_c$ [s]", "phi": r"$\varphi$"}
+FOCUS = ["q", "chi1z", "chi2z", "iota", "lndL"]      # tc and phi are nuisances
+
+
+def load(name):
+    d = np.load(os.path.join(OUTDIR, f"hmc_{name}.npz"))
+    keys = [str(k) for k in d["params"]]
+    return keys, d["samples"].reshape(-1, len(keys)).astype(float), d["truth"], float(d["snr"])
 
 
 def main():
-    d = np.load(NPZ)
-    samples = np.stack([d[f"s_{k}"] for k in SAMPLED], axis=1)
-    truths = [float(d[f"truth_{k}"]) for k in SAMPLED]
-    labels = [LABELS[k] for k in SAMPLED]
+    keys, true, truth, snr = load("true")
+    _, ctrl, _, _ = load("surrogate")
+    for name, s in (("true NRSur7dq4 injection", true), ("control: surrogate injection", ctrl)):
+        print(f"\n{name}, SNR {snr:.0f}, {len(s)} draws")
+        print(f"{'param':>7} {'truth':>9} {'mean':>9} {'std':>9} {'bias/sig':>9}")
+        for i, k in enumerate(keys):
+            mu, sd = s[:, i].mean(), s[:, i].std()
+            print(f"{k:>7} {truth[i]:>9.4f} {mu:>9.4f} {sd:>9.4f} {(mu - truth[i]) / sd:>9.2f}")
 
-    print(f"SNR={float(d['snr']):.1f}  match(d,h_inj)={float(d['match_truth']):.4f}  "
-          f"walltime={float(d['walltime']):.1f}s  N={samples.shape[0]}")
-    print(f"\n{'param':>7} {'truth':>10} {'mean':>10} {'std':>10} {'bias/sig':>9}")
-    worst = 0.0
-    for i, k in enumerate(SAMPLED):
-        mu, sd = samples[:, i].mean(), samples[:, i].std()
-        b = (mu - truths[i]) / sd if sd > 0 else 0.0
-        worst = max(worst, abs(b))
-        print(f"{k:>7} {truths[i]:>10.4f} {mu:>10.4f} {sd:>10.4f} {b:>9.2f}")
-    print(f"\nworst |bias|/sigma = {worst:.2f}  "
-          f"({'NO significant bias' if worst < 1.0 else 'BIAS PRESENT'})")
-
-    # Full diagnostic corner (all 7 params), undersampled -> smoothed.
-    fig = corner.corner(samples, labels=labels, truths=truths,
-                        truth_color="C3", show_titles=True, smooth=1.0, bins=22,
-                        title_fmt=".3f", quantiles=[0.16, 0.5, 0.84],
-                        title_kwargs={"fontsize": 9}, label_kwargs={"fontsize": 11})
-    fig.suptitle(f"Cross-injection NUTS recovery (true NRSur into surrogate, "
-                 f"zero noise, SNR={float(d['snr']):.0f})", fontsize=11)
-    out = "scripts/pe_demo/out/corner.png"
-    fig.savefig(out, dpi=130, bbox_inches="tight")
-    print(f"saved -> {out}")
-
-    # Focused paper figure: physically meaningful params only (drop tc, phi nuisances).
-    FOCUS = ["q", "chi1z", "chi2z", "iota", "lndL"]
-    fi = [SAMPLED.index(k) for k in FOCUS]
-    fig2 = corner.corner(samples[:, fi], labels=[LABELS[k] for k in FOCUS],
-                         truths=[truths[i] for i in fi], truth_color="C3",
-                         show_titles=True, smooth=1.0, bins=22, title_fmt=".3f",
-                         quantiles=[0.16, 0.5, 0.84], color="C0",
-                         title_kwargs={"fontsize": 10}, label_kwargs={"fontsize": 13})
-    out2 = "paper/figures/pe_corner.png"
-    fig2.savefig(out2, dpi=150, bbox_inches="tight")
-    print(f"saved -> {out2}")
+    idx = [keys.index(k) for k in FOCUS]
+    both = np.concatenate([true, ctrl])[:, idx]
+    rng = [(both[:, j].min(), both[:, j].max()) for j in range(len(idx))]
+    style = dict(labels=[LABELS[k] for k in FOCUS], range=rng, bins=40, smooth=1.0,
+                 levels=(0.5, 0.9), plot_datapoints=False, plot_density=False,
+                 label_kwargs={"fontsize": 13})
+    norm = lambda s: np.full(len(s), 1.0 / len(s))
+    fig = corner.corner(ctrl[:, idx], color="0.55", weights=norm(ctrl), **style)
+    corner.corner(true[:, idx], color="C0", weights=norm(true), fig=fig,
+                  truths=[truth[i] for i in idx], truth_color="C3", **style)
+    n = len(idx)                            # fit both histograms on the diagonal
+    for j, i in enumerate(idx):
+        top = max((np.histogram(s[:, i], bins=40, range=rng[j])[0] / len(s)).max() for s in (true, ctrl))
+        fig.axes[j * n + j].set_ylim(0, 1.08 * top)
+    fig.legend(handles=[Line2D([], [], color="C0", label="true NRSur7dq4 signal"),
+                        Line2D([], [], color="0.55", label="control: surrogate signal"),
+                        Line2D([], [], color="C3", label="injected value")],
+               loc="upper right", bbox_to_anchor=(0.97, 0.97), fontsize=13, frameon=False)
+    fig.savefig(FIGURE, dpi=150, bbox_inches="tight")
+    print(f"\nsaved -> {FIGURE}")
 
 
 if __name__ == "__main__":
