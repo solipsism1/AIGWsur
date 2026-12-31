@@ -63,7 +63,7 @@ def atomic_save(state_dict, filepath):
             os.remove(filepath)
         except OSError:
             pass  # If locked, the subsequent rename will fail and caller catches it
-    torch.save(state_dict, tmp_path, _use_new_zipfile_serialization=False)
+    torch.save(state_dict, tmp_path)
     os.rename(tmp_path, filepath)
 
 
