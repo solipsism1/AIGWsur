@@ -19,6 +19,7 @@ import numpy as np, torch, yaml
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+plt.rcParams["font.family"] = "DejaVu Sans"  # same font as the other paper figures
 
 sys.path.append(os.getcwd())
 from src.data.generate_waveforms import find_reference_omega_pool, sample_parameters

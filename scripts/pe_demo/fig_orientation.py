@@ -16,6 +16,7 @@ import numpy as np, torch, yaml
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+plt.rcParams["font.family"] = "DejaVu Sans"  # same font as the other paper figures
 
 sys.path.append(os.getcwd())
 from src.data.generate_waveforms import find_reference_omega_pool, sample_parameters
@@ -133,7 +134,7 @@ def main():
                 f"{tag}: $\\iota={iota:.2f}$, $\\mathcal{{M}}={m:.3f}$",
                 transform=ax.transAxes, fontsize=10, va="top")
         ax.legend(loc="lower left", fontsize=8)
-    axes[0].text(0.98, 0.06, f"$q={c['q']:.2f}$ (same binary)", transform=axes[0].transAxes,
+    axes[0].text(0.72, 0.06, f"$q={c['q']:.2f}$ (same binary)", transform=axes[0].transAxes,
                  fontsize=9, ha="right", va="bottom", color="0.4")
     axes[1].set_xlabel("$t - t_{\\rm peak}$ [ms]")
     fig.tight_layout()
