@@ -21,7 +21,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.append(os.getcwd())
-from src.data.generate_waveforms import sample_parameters
+from src.data.generate_waveforms import find_reference_omega_pool, sample_parameters
 from src.data.mode_compression import PerModeCompressor
 from src.data.mode_waveforms import ModeGrid, generate_td_modes, mode_keys, project_to_strain, _waveform_kwargs
 from src.models.flow import build_model
@@ -34,6 +34,9 @@ def main():
     ap.add_argument("--config", default="config.modes_v1.yaml")
     ap.add_argument("--n-scan", type=int, default=60)
     ap.add_argument("--seed", type=int, default=314)
+    ap.add_argument("--out", default="paper/hplus_whitened.png")
+    ap.add_argument("--omega-pool", default=None,
+                    help="waveforms_val.h5 or .npy with the omega0 pool (default: search data/)")
     args = ap.parse_args()
 
     config = yaml.safe_load(open(args.config))
@@ -84,9 +87,7 @@ def main():
         return float(match(A,B,psd=p,low_frequency_cutoff=flo,high_frequency_cutoff=fhi)[0])
 
     # scan test points; record a representative orientation match
-    import h5py
-    with h5py.File("/mnt/d/gw_waveform_data/nrsur7dq4_omega_8d_v3/waveforms_val.h5","r") as f:
-        pool = f["reference_omega_source_pool"][:]
+    pool = find_reference_omega_pool(config, args.omega_pool, required=True)
     rng = np.random.default_rng(args.seed)
     params = sample_parameters(int(args.n_scan*2.4), config, seed=args.seed); params[:,7]=rng.choice(pool,size=len(params))
     cases = []
@@ -119,11 +120,13 @@ def main():
         ax.plot(t, aw[lo:hi], color="C0", lw=1.8, alpha=0.85, label="NRSur7dq4")
         ax.plot(t, bw[lo:hi], "--", color="C1", lw=1.3, label="surrogate")
         ax.set_ylabel("whitened $h_+$")
+        ymax = 1.05 * max(np.abs(aw[lo:hi]).max(), np.abs(bw[lo:hi]).max())
+        ax.set_ylim(-ymax, ymax)
         ax.text(0.02, 0.92, f"{tag}: $q={c['q']:.2f}$, $\\iota={c['iota']:.2f}$, $\\mathcal{{M}}={c['match']:.3f}$",
                 transform=ax.transAxes, fontsize=9, va="top")
-        ax.legend(loc="upper right", fontsize=8)
+        ax.legend(loc="lower left", fontsize=8)
     axes[1].set_xlabel("$t - t_{\\rm peak}$ [ms]")
-    fig.tight_layout(); fig.savefig(os.path.join(args.run,"eval","hplus_whitened.png"), dpi=150); plt.close(fig)
+    fig.tight_layout(); fig.savefig(args.out, dpi=150); plt.close(fig)
 
     # --- Figure 2: per-mode overlay (well-learned vs data-limited) ---
     c = best
@@ -146,7 +149,7 @@ def main():
 
     print(f"best: q={best['q']:.2f} iota={best['iota']:.2f} match={best['match']:.4f}")
     print(f"worst: q={worst['q']:.2f} iota={worst['iota']:.2f} match={worst['match']:.4f}")
-    print(f"saved -> {args.run}/eval/hplus_whitened.png, per_mode_overlay.png")
+    print(f"saved -> {args.out}, {args.run}/eval/per_mode_overlay.png")
 
 
 if __name__ == "__main__":

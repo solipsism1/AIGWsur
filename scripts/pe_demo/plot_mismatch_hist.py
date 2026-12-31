@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 ARR = "runs/modes_m5_600k_ft/eval/eval_arrays.npz"
-OUT = "paper/figures/mismatch_hist.png"
+OUT = "paper/mismatch_hist.png"
 
 
 def main():

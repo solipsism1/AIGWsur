@@ -18,7 +18,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.append(os.getcwd())
-from src.data.generate_waveforms import sample_parameters
+from src.data.generate_waveforms import find_reference_omega_pool, sample_parameters
 from src.data.mode_compression import PerModeCompressor
 from src.data.mode_waveforms import ModeGrid, generate_td_modes, mode_keys, project_to_strain, _waveform_kwargs
 from src.models.flow import build_model
@@ -35,7 +35,9 @@ def main():
     ap.add_argument("--config", default="config.modes_v1.yaml")
     ap.add_argument("--n-scan", type=int, default=90)
     ap.add_argument("--seed", type=int, default=202)
-    ap.add_argument("--out", default="paper/figures/hplus_orientation.png")
+    ap.add_argument("--out", default="paper/hplus_orientation.png")
+    ap.add_argument("--omega-pool", default=None,
+                    help="waveforms_val.h5 or .npy with the omega0 pool (default: search data/)")
     args = ap.parse_args()
 
     config = yaml.safe_load(open(args.config))
@@ -87,9 +89,7 @@ def main():
         mval = float(match(A,B,psd=pp,low_frequency_cutoff=flo,high_frequency_cutoff=fhi)[0])
         return mval, ht, hpl
 
-    import h5py
-    with h5py.File("/mnt/d/gw_waveform_data/nrsur7dq4_omega_8d_v3/waveforms_val.h5","r") as f:
-        pool = f["reference_omega_source_pool"][:]
+    pool = find_reference_omega_pool(config, args.omega_pool, required=True)
     rng = np.random.default_rng(args.seed)
     params = sample_parameters(int(args.n_scan*2.4), config, seed=args.seed); params[:,7]=rng.choice(pool,size=len(params))
 
@@ -127,10 +127,12 @@ def main():
         ax.plot(t, aw[lo:hi], color="C0", lw=1.8, alpha=0.85, label="NRSur7dq4")
         ax.plot(t, bw[lo:hi], "--", color="C1", lw=1.3, label="surrogate")
         ax.set_ylabel("whitened $h_+$")
+        ymax = 1.05 * max(np.abs(aw[lo:hi]).max(), np.abs(bw[lo:hi]).max())
+        ax.set_ylim(-ymax, ymax)
         ax.text(0.02, 0.92,
                 f"{tag}: $\\iota={iota:.2f}$, $\\mathcal{{M}}={m:.3f}$",
                 transform=ax.transAxes, fontsize=10, va="top")
-        ax.legend(loc="upper right", fontsize=8)
+        ax.legend(loc="lower left", fontsize=8)
     axes[0].text(0.98, 0.06, f"$q={c['q']:.2f}$ (same binary)", transform=axes[0].transAxes,
                  fontsize=9, ha="right", va="bottom", color="0.4")
     axes[1].set_xlabel("$t - t_{\\rm peak}$ [ms]")

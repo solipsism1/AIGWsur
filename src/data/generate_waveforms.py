@@ -21,6 +21,7 @@ Usage:
 """
 
 import argparse
+import os
 import time
 import numpy as np
 import h5py
@@ -81,6 +82,45 @@ def load_reference_omega_pool(config: dict) -> np.ndarray:
             f"survived range {omega_min}..{omega_max}"
         )
     return np.sort(pool.astype(np.float64))
+
+
+SHIPPED_OMEGA_POOL = "data/reference_omega_pool.npy"
+
+
+def find_reference_omega_pool(config: dict, path: str = None, required: bool = False) -> np.ndarray:
+    """Find the omega0 pool that the training and test points were drawn from.
+
+    Looks at ``path`` (.npy or .h5) if given, else at ``data/reference_omega_pool.npy``,
+    else in ``waveforms_val.h5`` / ``waveforms_train.h5`` under ``config.data.data_dir``.
+    Without a pool the callers fall back to a uniform omega0, which gives different test
+    points from the paper's. So a missing pool raises if ``required``, and warns otherwise.
+    """
+    data_dir = config["data"].get("data_dir") or ""
+    candidates = [path] if path else [
+        SHIPPED_OMEGA_POOL,
+        os.path.join(data_dir, "waveforms_val.h5"),
+        os.path.join(data_dir, "waveforms_train.h5"),
+    ]
+    for p in candidates:
+        if not os.path.exists(p):
+            continue
+        if p.endswith(".npy"):
+            pool = np.load(p)
+        else:
+            with h5py.File(p, "r") as f:
+                if "reference_omega_source_pool" not in f:
+                    continue
+                pool = f["reference_omega_source_pool"][:]
+        print(f"omega0 pool: {len(pool)} values from {p}")
+        return np.asarray(pool, dtype=np.float64)
+
+    msg = ("no reference_omega_source_pool found (looked in: " + ", ".join(candidates) + "). "
+           "Pass --omega-pool with waveforms_val.h5 or a .npy file.")
+    if required or path:
+        raise FileNotFoundError(msg)
+    print("WARNING: " + msg + " Drawing omega0 uniformly instead: the points will NOT be "
+          "the paper's, so the numbers will differ from the published ones.")
+    return np.array([], dtype=np.float64)
 
 
 def sample_parameters(n_samples: int, config: dict, seed: int = 42) -> np.ndarray:

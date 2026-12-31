@@ -17,32 +17,18 @@ import argparse
 import os
 import sys
 
-import h5py
 import numpy as np
 import torch
 import yaml
 
 sys.path.append(os.getcwd())
 
-from src.data.generate_waveforms import sample_parameters
+from src.data.generate_waveforms import find_reference_omega_pool, sample_parameters
 from src.data.mode_waveforms import (
     ModeGrid, generate_td_modes, mode_keys, modes_to_amp_phase, amp_phase_to_modes,
     project_to_strain, _waveform_kwargs,
 )
 from src.physics.swsh import SWSHProjector
-
-
-def load_omega_pool(config: dict) -> np.ndarray:
-    data_dir = config["data"].get("data_dir", "")
-    for name in ("waveforms_val.h5", "waveforms_train.h5"):
-        p = os.path.join(data_dir, name)
-        if os.path.exists(p):
-            with h5py.File(p, "r") as f:
-                if "reference_omega_source_pool" in f:
-                    return f["reference_omega_source_pool"][:].astype(np.float64)
-                if "omega0" in f:
-                    return np.unique(f["omega0"][:].astype(np.float64))
-    return np.array([], dtype=np.float64)
 
 
 def band_psd_weights(n_time: int, dt: float, flo: float, fhi: float):
@@ -91,6 +77,8 @@ def main():
     ap.add_argument("--n-max", type=int, default=120)
     ap.add_argument("--n-sanity", type=int, default=12)
     ap.add_argument("--seed", type=int, default=20260606)
+    ap.add_argument("--omega-pool", default=None,
+                    help="waveforms_val.h5 or .npy with the omega0 pool (default: search data/)")
     args = ap.parse_args()
 
     config = yaml.safe_load(open(args.config))
@@ -99,7 +87,7 @@ def main():
     dt = 1.0 / grid.sample_rate
     flo = float(config["data"]["f_lower"]); fhi = float(config["data"]["f_final"])
 
-    pool = load_omega_pool(config)
+    pool = find_reference_omega_pool(config, args.omega_pool)
     rng = np.random.default_rng(args.seed)
     params = sample_parameters(args.n, config, seed=args.seed)
     if len(pool):

@@ -20,7 +20,7 @@ from src.models.flow import build_model
 
 
 def main():
-    comp_path = sys.argv[1] if len(sys.argv) > 1 else r"D:/gw_waveform_data/mode_compressor_v1.h5"
+    comp_path = sys.argv[1] if len(sys.argv) > 1 else "data/mode_compressor_v1.h5"
     comp = PerModeCompressor.load(comp_path)
     keys = mode_keys()
     per_mode = {f"{l}:{m}": comp.n_basis[(l, m)] for (l, m) in keys}

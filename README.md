@@ -93,6 +93,27 @@ Two environments are involved:
 - **PyCBC + LALSuite** — data generation and match evaluation
   (`environment.pycbc-wsl.yml`; on Windows use WSL).
 
+Everything in the PyCBC environment also needs the NRSur7dq4 data file from the
+[LALSuite waveform data record](https://zenodo.org/records/14999310). Put
+`NRSur7dq4_v1.0.h5` in a folder and point LAL to it (LALSuite releases that
+predate the versioned file names look for `NRSur7dq4.h5` instead):
+
+```bash
+export LAL_DATA_PATH=/path/to/lal_data
+```
+
+Run all commands from the repository root.
+
+### Reference-frequency pool
+
+The paper's training and test points draw ω₀ from a fixed list of values,
+stored as `reference_omega_source_pool` in the original `waveforms_val.h5`.
+Scripts that generate waveforms look for it in `data/reference_omega_pool.npy`,
+then in the config's `data_dir`; `--omega-pool FILE` (`.h5` or `.npy`) overrides
+both. Without it, `eval_modes.py` and the data-generation scripts print a warning
+and draw ω₀ uniformly, so their numbers will differ from the published ones, and
+the two waveform-figure scripts stop.
+
 ---
 
 ## Quick start: generate waveforms with the pretrained model
@@ -104,8 +125,10 @@ from src.physics.projection import load_torch_strain_model
 cfg = yaml.safe_load(open("config.modes_v1.yaml"))
 tsm, stats = load_torch_strain_model("runs/modes_m5_600k_ft", cfg)
 
-# params_norm: (batch, 8) intrinsic parameters normalized to [-1, 1]
-#   raw λ = (q, χ1x, χ1y, χ1z, χ2x, χ2y, χ2z, ω0)
+# raw parameters λ = (q, χ1x, χ1y, χ1z, χ2x, χ2y, χ2z, ω0), shape (batch, 8)
+params_raw = torch.tensor([[1.5, 0.1, 0.2, 0.3, 0.0, -0.1, 0.2, 0.015]])
+
+# the network takes them normalized to [-1, 1]
 pmin, pmax = torch.tensor(stats["param_min"]), torch.tensor(stats["param_max"])
 params_norm = 2.0 * (params_raw - pmin) / (pmax - pmin + 1e-10) - 1.0
 
@@ -146,10 +169,19 @@ samplers directly.
 4. **Evaluate** (PyCBC env):
    ```bash
    python scripts/eval_modes.py --run runs/modes_m5_600k_ft \
-       --config config.modes_v1.yaml --n-test 150 --seed 999
+       --config config.modes_v1.yaml --n-test 150 --seed 999 \
+       --out-dir runs/my_eval
    ```
+   (Without `--out-dir` the results overwrite the shipped ones in `RUN/eval/`.)
    The shipped `runs/modes_m5_600k_ft/eval/` contains the paper's evaluation
    arrays and summary (seed 999, n=150).
+5. **Redraw the figures** into `paper/`. The first needs only the shipped arrays;
+   the other two need the PyCBC env and the reference-frequency pool:
+   ```bash
+   python scripts/pe_demo/plot_mismatch_hist.py   # → paper/mismatch_hist.png
+   python scripts/paper_figures.py                # → paper/hplus_whitened.png
+   python scripts/pe_demo/fig_orientation.py      # → paper/hplus_orientation.png
+   ```
 
 ---
 

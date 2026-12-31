@@ -21,31 +21,19 @@ import os
 import sys
 from pathlib import Path
 
-import h5py
 import numpy as np
 import torch
 import yaml
 
 sys.path.append(os.getcwd())
 
-from src.data.generate_waveforms import sample_parameters
+from src.data.generate_waveforms import find_reference_omega_pool, sample_parameters
 from src.data.mode_compression import PerModeCompressor
 from src.data.mode_waveforms import (
     ModeGrid, generate_td_modes, mode_keys, project_to_strain, _waveform_kwargs,
 )
 from src.models.flow import build_model
 from src.physics.swsh import SWSHProjector
-
-
-def load_omega_pool(config):
-    data_dir = config["data"].get("data_dir", "")
-    for name in ("waveforms_val.h5", "waveforms_train.h5"):
-        p = os.path.join(data_dir, name)
-        if os.path.exists(p):
-            with h5py.File(p, "r") as f:
-                if "reference_omega_source_pool" in f:
-                    return f["reference_omega_source_pool"][:].astype(np.float64)
-    return np.array([])
 
 
 def match_hp(true_td, gen_grid, dt, flo, fhi):
@@ -76,6 +64,9 @@ def main():
     ap.add_argument("--n-test", type=int, default=200)
     ap.add_argument("--n-orient", type=int, default=8)
     ap.add_argument("--seed", type=int, default=999)
+    ap.add_argument("--out-dir", default=None, help="where to write results (default: RUN/eval)")
+    ap.add_argument("--omega-pool", default=None,
+                    help="waveforms_val.h5 or .npy with the omega0 pool (default: search data/)")
     args = ap.parse_args()
 
     config = yaml.safe_load(open(args.config))
@@ -103,7 +94,7 @@ def main():
     idx = np.clip((af / df).round().astype(int), 0, npos - 1)
     w = np.where((af >= flo) & (af <= fhi) & np.isfinite(psd[idx]) & (psd[idx] > 0), 1.0 / psd[idx], 0.0)
 
-    pool = load_omega_pool(config)
+    pool = find_reference_omega_pool(config, args.omega_pool)
     rng = np.random.default_rng(args.seed)
     params = sample_parameters(int(args.n_test * 2.4), config, seed=args.seed)
     if len(pool):
@@ -157,10 +148,14 @@ def main():
             print(f"  {n_done}/{args.n_test}: fixed~{np.mean(fixed_matches):.4f} "
                   f"orient~{np.mean(orient_matches):.4f}")
 
+    if n_done == 0:
+        raise SystemExit("no waveform could be generated; check that LAL_DATA_PATH points to the "
+                         "folder that holds the NRSur7dq4 data file")
+
     fixed = np.array(fixed_matches); orient = np.array(orient_matches); qs = np.array(qs)
     amp_ratio = np.array(amp_ratios)
     out = {
-        "n_test": n_done, "n_orient": args.n_orient,
+        "n_test": n_done, "n_orient": args.n_orient, "omega0_from_pool": bool(len(pool)),
         "amplitude_ratio": {"median": float(np.median(amp_ratio)), "mean": float(amp_ratio.mean()),
                             "p10": float(np.percentile(amp_ratio, 10)), "p90": float(np.percentile(amp_ratio, 90))},
         "fixed_orientation": {"mean": float(fixed.mean()), "median": float(np.median(fixed)),
@@ -199,13 +194,14 @@ def main():
     for row in out["match_vs_q"]:
         print(f"      q in {row['q_range']}: n={row['n']} fixed={row['fixed_mean']:.4f} orient={row['orient_mean']:.4f}")
 
-    (run / "eval").mkdir(exist_ok=True)
-    with open(run / "eval" / "mode_eval_summary.json", "w") as fh:
+    out_dir = Path(args.out_dir) if args.out_dir else run / "eval"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with open(out_dir / "mode_eval_summary.json", "w") as fh:
         json.dump(out, fh, indent=2)
     # Persist raw per-point arrays so figures/medians can be remade without re-evaluating.
-    np.savez(run / "eval" / "eval_arrays.npz", fixed=fixed, orient=orient,
+    np.savez(out_dir / "eval_arrays.npz", fixed=fixed, orient=orient,
              orient_per_test=orient_per_test, qs=qs, amp_ratio=amp_ratio, seed=args.seed)
-    print(f"\nsaved -> {run/'eval'/'mode_eval_summary.json'}, eval_arrays.npz")
+    print(f"\nsaved -> {out_dir/'mode_eval_summary.json'}, eval_arrays.npz")
 
     # Figures (M6 analogues of the paper's Fig 1 / Fig 2)
     try:
@@ -224,7 +220,7 @@ def main():
         ax.set_ylabel("probability density")
         ax.set_title(f"Mode surrogate match (fixed $N={n_done}$, "
                      f"orient.\\ $N={len(orient)}$)"); ax.legend()
-        fig.tight_layout(); fig.savefig(run / "eval" / "mismatch_hist.png", dpi=150); plt.close(fig)
+        fig.tight_layout(); fig.savefig(out_dir / "mismatch_hist.png", dpi=150); plt.close(fig)
 
         if overlay:
             # pick the case whose match is nearest the orientation-averaged median
@@ -239,8 +235,8 @@ def main():
             ax.loglog(fr2[b2], np.abs(Hg[b2]), "--", label="mode surrogate", lw=1.5)
             ax.set_xlabel("f [Hz]"); ax.set_ylabel("|h+(f)|")
             ax.set_title(f"h+ overlay (iota={io:.2f}, phi={ph:.2f}, match={mm:.4f})"); ax.legend()
-            fig.tight_layout(); fig.savefig(run / "eval" / "hplus_overlay.png", dpi=150); plt.close(fig)
-        print(f"figures -> {run/'eval'}/mismatch_hist.png, hplus_overlay.png")
+            fig.tight_layout(); fig.savefig(out_dir / "hplus_overlay.png", dpi=150); plt.close(fig)
+        print(f"figures -> {out_dir}/mismatch_hist.png, hplus_overlay.png")
     except Exception as e:
         print(f"plotting skipped: {e}")
 
