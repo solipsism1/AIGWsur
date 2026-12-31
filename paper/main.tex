@@ -460,15 +460,18 @@ samplers such as \texttt{numpyro}~\cite{Phan:2019} and
 without modification, potentially reducing the number of
 likelihood evaluations by orders of magnitude compared to
 random-walk MCMC.
-We demonstrate this end-to-end in Appendix~\ref{app:pe}: a gradient-based
-NUTS recovery on a zero-noise injection of the \emph{true} \NRSur{} waveform,
-sampled with \texttt{pyro}~\cite{Bingham:2019}, recovers the intrinsic
-parameters $(q,\chi_{1z},\chi_{2z})$ without significant bias
-($\leq\!0.3\sigma$ at SNR $25$) and exposes only a mild inclination--distance
-pull that is consistent with the reduced fidelity of the subdominant modes
-(Sec.~\ref{sec:discussion}). This both establishes that the surrogate's
-gradients drive a sampler end-to-end and provides a first check that its
-waveform error does not bias parameter recovery. A full injection campaign
+We demonstrate this end-to-end in Appendix~\ref{app:pe}: gradient-based
+recovery of a zero-noise injection of the \emph{true} \NRSur{} waveform, with
+NUTS as implemented in \texttt{pyro}~\cite{Bingham:2019} and with $48$ HMC
+chains started across the prior. At SNR $25$ the posterior means of the
+intrinsic parameters $(q,\chi_{1z},\chi_{2z})$ lie within $0.7\sigma$ of the
+injected values, and that of the effective spin $\chi_{\rm eff}$ within
+$0.3\sigma$; offsets of comparable size appear when the template is exact, so
+they are largely a property of the posterior's shape. The clearest effect of the
+surrogate's waveform error is on the relative weight of a second,
+reflected-inclination peak. This establishes that the surrogate's
+gradients drive a sampler end-to-end and provides a first check of how its
+waveform error propagates to parameter recovery. A full injection campaign
 over noise realizations and the complete precessing parameter space ---
 the inference study proper --- is reserved for the companion
 work~\cite{Modrekiladze:GW_AI:2024}.
@@ -585,7 +588,7 @@ Beyond this, the present work differs in two respects. First, our surrogate is
 trained \emph{through} its own differentiable mode-to-strain projection,
 fine-tuning directly on the PSD-weighted match (Sec.~\ref{sec:training}) rather
 than on a node-level regression loss. Second, we demonstrate gradient-based
-parameter estimation end to end: the NUTS recovery of Appendix~\ref{app:pe} draws
+parameter estimation end to end: the recovery of Appendix~\ref{app:pe} draws
 $\nabla_{\lambda}\log\mathcal{L}$ from reverse-mode automatic differentiation at
 every leapfrog step, whereas the inference demonstrations of
 Ref.~\cite{Puerrer:2026} employ gradient-free nested sampling. Conversely, their
@@ -606,21 +609,24 @@ We thank Rafael Porto and Matias Zaldarriaga for useful comments and discussions
 \section{Gradient-based recovery on a synthetic injection}
 \label{app:pe}
 
-To verify that the surrogate's exact gradients drive a sampler end to end ---
-and, more importantly, that its waveform error does not bias parameter
-recovery --- we perform a controlled injection study. We inject the
+To verify that the surrogate's exact gradients drive a sampler end to end, and
+to measure how its waveform error affects parameter recovery, we perform a
+controlled injection study. We inject the
 \emph{true} \NRSur{} waveform (not a surrogate draw) at
 $q=2$, $\boldsymbol{\chi}_1=(0.10,0.05,0.30)$,
 $\boldsymbol{\chi}_2=(-0.10,0.05,-0.20)$, inclination $\iota=0.9$,
 and recover it with the surrogate likelihood. The injection is performed in
-zero noise (an ``Asimov'' injection), so that any offset of the posterior
-from the injected values is a \emph{pure waveform systematic} rather than a
-noise fluctuation. Crucially, the injected data and the recovery template are
+zero noise (an ``Asimov'' injection), so that posterior offsets from the
+injected values contain no noise fluctuation. Crucially, the injected data and the recovery template are
 projected to detector strain through the \emph{same} analytic SWSH layer of
 Eq.~\eqref{eq:projection}; only the mode content differs --- true \NRSur{}
 modes for the data, network-predicted modes for the template --- so the
-experiment isolates the network's intrinsic mode error as the sole possible
-source of bias.
+network's intrinsic mode error is the only waveform error present. A posterior
+mean can still differ from the injected value when the template is exact, because
+the posterior is broad, curved, and bounded by the prior. We therefore repeat the
+analysis with a control injection in which the signal is the surrogate's own
+waveform at the same parameters; offsets common to both runs are not caused by
+waveform error.
 
 The single-detector strain is whitened by the
 \texttt{aLIGOZeroDetHighPower} PSD and scaled to a single-detector
@@ -634,56 +640,102 @@ $(q,\chi_{1z},\chi_{2z})$, together with the inclination, luminosity
 distance, coalescence time, and the azimuthal phase of
 Eq.~\eqref{eq:projection},
 $(\iota,\ln d_L,t_c,\varphi)$; the in-plane spins and polarization are held
-at their injected values for this demonstration. The sampler reaches a mean
-acceptance probability of $0.9$ against the target value of $0.8$, with stable
-step-size adaptation.
+at their injected values for this demonstration. The priors are uniform in
+$q\in[1,4]$, $\chi_{1z},\chi_{2z}\in[-0.8,0.8]$, $\iota\in[0,\pi]$,
+$\ln d_L\in[-1.5,1.5]$ relative to the injected distance,
+$t_c\in[-8,8]$~ms, and $\varphi\in[0,2\pi)$.
+
+NUTS runs end to end on the surrogate, but a single short chain does not
+converge on this posterior: $200$ draws started at the injected point contain
+only $10$--$20$ effective draws per parameter. The posterior has a second peak at
+reflected inclination ($\iota>\pi/2$) and a narrow curved degeneracy among
+$(q,\chi_{1z},\chi_{2z})$. The results below therefore use $48$ HMC chains driven
+by the same gradients, started from optimized prior draws that make no use of the
+injected values. We treat $\iota$ and $\varphi$ as angles, with no artificial
+boundaries, and add proposals that move between the peaks. After $200$ warm-up
+steps, $300$ steps per chain give a split $\hat R\leq1.03$ and at least $1700$
+effective draws for every parameter in both runs. Importance sampling, which does
+not rely on chain mixing, reproduces every offset in Table~\ref{tab:pe} to
+within $0.15\sigma$.
+
+\begin{table}[t]
+\centering
+\caption{Offset of the posterior mean from the injected value, in parameter units
+and in units of the posterior standard deviation $\sigma$, at SNR $25$. In the
+control run the signal is the surrogate's own waveform, so the template is exact.
+$\chi_{\rm eff}=(q\chi_{1z}+\chi_{2z})/(1+q)$.}
+\label{tab:pe}
+\begin{tabular}{lrrrr}
+\toprule
+ & \multicolumn{2}{c}{True \NRSur{} signal} & \multicolumn{2}{c}{Control} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Parameter & Offset & $/\sigma$ & Offset & $/\sigma$ \\
+\midrule
+$q$              & $+0.03$ & $+0.2$ & $-0.03$ & $-0.2$ \\
+$\chi_{1z}$      & $-0.09$ & $-0.6$ & $-0.05$ & $-0.3$ \\
+$\chi_{2z}$      & $+0.20$ & $+0.5$ & $+0.13$ & $+0.3$ \\
+$\chi_{\rm eff}$ & $+0.01$ & $+0.2$ & $+0.01$ & $+0.3$ \\
+$\iota$ [rad]    & $+0.51$ & $+0.6$ & $-0.01$ & $0.0$ \\
+$\ln d_L$        & $+0.07$ & $+0.3$ & $+0.08$ & $+0.3$ \\
+\midrule
+$P(\iota>\pi/2)$ & \multicolumn{2}{c}{$0.37$} & \multicolumn{2}{c}{$0.07$} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\columnwidth]{pe_corner.png}
-  \caption{Marginal posteriors from the gradient-based (NUTS) recovery of a
-           zero-noise injection of the true \NRSur{} waveform, recovered with
-           the surrogate likelihood at single-detector SNR $25$. Red lines
-           mark the
-           injected values. The intrinsic parameters $(q,\chi_{1z},\chi_{2z})$
-           are recovered without significant bias ($\leq\!0.3\sigma$ at this
-           SNR); the
-           inclination and distance show a mild ($\sim\!1\sigma$),
-           anti-correlated pull along the standard distance--inclination
-           degeneracy. The coalescence time and reference phase (nuisance
-           parameters) are marginalized and not shown.}
+  \caption{Marginal posteriors from the gradient-based recovery of a zero-noise
+           injection at single-detector SNR $25$ ($48$ HMC chains; contours
+           enclose $50\%$ and $90\%$). Blue: true \NRSur{} signal recovered with
+           the surrogate. Gray: control in which the signal is the surrogate's own
+           waveform. Red lines mark the injected values. The two runs cover
+           similar ranges of $(q,\chi_{1z},\chi_{2z})$ and distance; the true signal gives more
+           weight to the reflected-inclination peak at $\iota>\pi/2$. The
+           coalescence time and reference phase (nuisance parameters) are
+           marginalized and not shown.}
   \label{fig:pe_corner}
 \end{figure}
 
-The recovered posteriors are shown in Fig.~\ref{fig:pe_corner}. The intrinsic
-parameters are recovered without significant bias: the posterior means lie
-within $0.26\sigma$ ($q$), $0.05\sigma$ ($\chi_{1z}$), and $0.15\sigma$
-($\chi_{2z}$) of the injected values. The inclination and distance are pulled
-by $\sim\!1\sigma$ ($-1.3\sigma$ and $+1.1\sigma$ respectively) in an
-anti-correlated fashion along the well-known distance--inclination
-degeneracy. This is the expected place for a residual systematic to appear:
-the inclination is constrained largely by the relative amplitudes of the
-subdominant modes against the dominant $(2,2)$, and those modes
-(the $\ell=4$ and $m=0$ memory modes) are exactly the channels the surrogate
-reproduces least accurately (Sec.~\ref{sec:discussion}). The phase $\varphi$
-absorbs a constant phase-convention offset between the surrogate and \NRSur{}
-and is treated as a nuisance.
+The recovered posteriors are shown in Fig.~\ref{fig:pe_corner} and the offsets in
+Table~\ref{tab:pe}. The posterior means of the intrinsic parameters lie within
+$0.7\sigma$ of the injected values. In the spins, the control run shows
+offsets of the same sign and half to two-thirds of the size, so a substantial part
+comes from the
+$(q,\chi_{1z},\chi_{2z})$ degeneracy rather than from waveform error. The
+individual spins are weakly constrained at this SNR: the width of the
+$\chi_{2z}$ posterior ($0.43$) is close to that of its prior ($0.46$), so its
+small offset is not a demanding test. The well-measured combination
+$\chi_{\rm eff}$ is a stronger one; its width is $0.05$, and it is recovered
+within $0.3\sigma$.
 
-Because the injection is noise-free, these offsets are pure waveform
-systematics, fixed in absolute parameter units: $\Delta q=+0.035$,
-$\Delta\iota=-0.37$~rad, and $\Delta\ln d_L=+0.23$, with
-$\Delta\chi_{1z}=-0.004$ and $\Delta\chi_{2z}=-0.036$.
-The statistical width, by contrast, contracts as $1/\mathrm{SNR}$, so the
-$\sigma$-normalized figures above are specific to SNR $25$: the same waveform
-error that produces a ${\sim}1\sigma$ inclination--distance pull here
-corresponds to ${\sim}3\sigma$ at SNR $75$. The growth of this systematic
-with loudness is a further, quantitative motivation for the
-subdominant-mode improvements of Sec.~\ref{sec:discussion}.
+The distance offset is the same in both runs and is therefore not a waveform
+effect. The inclination differs through the relative weight of the two peaks: the
+reflected peak holds $37\%$ of the posterior for the true signal and $7\%$ in the
+control. Within the injected hemisphere ($\iota<\pi/2$) the inclination offset is
+$-0.4\sigma$ for the true signal and $-0.5\sigma$ in the control. The two peaks are
+told apart mainly by the subdominant modes, which the surrogate reproduces least
+accurately (Sec.~\ref{sec:discussion}), so this is a natural place for its error to
+appear. Within the injected hemisphere the azimuthal phase $\varphi$ is offset by
+$-0.9$~rad, which is absent from the control. We treat it as a nuisance parameter; a
+single injection cannot separate a phase-convention difference from a phase error
+of the network.
+
+These $\sigma$-normalized figures are specific to SNR $25$. In zero noise
+$\ln\mathcal{L}$ scales as $\mathrm{SNR}^2$ at fixed parameters. The best-fitting
+surrogate waveform has $\ln\mathcal{L}=-3.4$ at SNR $25$, where an exact template
+would reach zero, and it exceeds the best fit with $(q,\chi_{1z},\chi_{2z},\iota)$
+held at the injected values by $1.2$. At SNR $75$ this difference grows to
+$10.4$, so the waveform error that is
+minor here would significantly bias the recovery of a signal that loud. This is a further,
+quantitative motivation for the subdominant-mode improvements of
+Sec.~\ref{sec:discussion}.
 
 We emphasize that this is a single zero-noise injection in a reduced parameter
-set, intended to establish that gradient-based inference runs end to end on
-the surrogate and that the dominant intrinsic parameters are recovered without
-bias. A full injection campaign --- many parameter points, noise realizations,
+set, intended to establish that gradient-based inference runs end to end on the
+surrogate and to measure its waveform error at one point. A full injection campaign
+--- many parameter points, noise realizations,
 the complete $13$-dimensional precessing-plus-extrinsic space, and a
 quantitative comparison of sampler efficiency against nested sampling --- is
 the subject of the companion work~\cite{Modrekiladze:GW_AI:2024}.

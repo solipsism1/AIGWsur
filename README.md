@@ -196,12 +196,17 @@ for all 13 parameters).
 ## Parameter-estimation demo (paper Appendix A)
 
 Cross-injection test: a true NRSur7dq4 signal (`scripts/pe_demo/injection_true_modes.npz`)
-recovered with the surrogate likelihood via Pyro NUTS (zero noise, SNR 25):
+recovered with the surrogate likelihood (zero noise, SNR 25):
 
 ```bash
-python scripts/pe_demo/run_nuts.py      # ~16 min CPU for 200 samples
-python scripts/pe_demo/plot_corner.py   # → paper/pe_corner.png
+python scripts/pe_demo/run_nuts.py                          # short Pyro NUTS chain, end-to-end demo
+python scripts/pe_demo/run_hmc_chains.py --data true        # 48 chains; the offsets quoted in the paper
+python scripts/pe_demo/run_hmc_chains.py --data surrogate   # control with a perfect template
+python scripts/pe_demo/check_hmc.py --data true             # independent check, best-fit log-likelihoods
+python scripts/pe_demo/plot_corner.py                       # → paper/pe_corner.png
 ```
+
+The two `run_hmc_chains.py` runs take about 30 minutes each on 2 CPU threads.
 
 ---
 

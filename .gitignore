@@ -78,6 +78,10 @@
 !scripts/pe_demo/injection_true_modes.npz
 !scripts/pe_demo/out/
 !scripts/pe_demo/out/nuts_samples.npz
+!scripts/pe_demo/run_hmc_chains.py
+!scripts/pe_demo/check_hmc.py
+!scripts/pe_demo/out/hmc_true.npz
+!scripts/pe_demo/out/hmc_surrogate.npz
 
 # --- Paper (as submitted to arXiv) ---
 !paper/
