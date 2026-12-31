@@ -106,13 +106,10 @@ Run all commands from the repository root.
 
 ### Reference-frequency pool
 
-The paper's training and test points draw ω₀ from a fixed list of values,
-stored as `reference_omega_source_pool` in the original `waveforms_val.h5`.
-Scripts that generate waveforms look for it in `data/reference_omega_pool.npy`,
-then in the config's `data_dir`; `--omega-pool FILE` (`.h5` or `.npy`) overrides
-both. Without it, `eval_modes.py` and the data-generation scripts print a warning
-and draw ω₀ uniformly, so their numbers will differ from the published ones, and
-the two waveform-figure scripts stop.
+The paper's training and test points draw ω₀ from a fixed list of 22 values,
+included as `data/reference_omega_pool.npy` (the `reference_omega_source_pool`
+dataset of the original `waveforms_val.h5`). Scripts that generate waveforms use
+it by default; `--omega-pool FILE` (`.h5` or `.npy`) selects another list.
 
 ---
 
@@ -176,7 +173,7 @@ samplers directly.
    The shipped `runs/modes_m5_600k_ft/eval/` contains the paper's evaluation
    arrays and summary (seed 999, n=150).
 5. **Redraw the figures** into `paper/`. The first needs only the shipped arrays;
-   the other two need the PyCBC env and the reference-frequency pool:
+   the other two need the PyCBC env:
    ```bash
    python scripts/pe_demo/plot_mismatch_hist.py   # → paper/mismatch_hist.png
    python scripts/paper_figures.py                # → paper/hplus_whitened.png

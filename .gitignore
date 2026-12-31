@@ -98,6 +98,8 @@
 /data/*
 # mode_compressor_v1.h5 ships as a GitHub Release asset (66 MB)
 !data/psd_weights_band.npz
+# omega0 values that the training and test points are drawn from
+!data/reference_omega_pool.npy
 
 # --- Always exclude ---
 __pycache__/
