@@ -28,25 +28,25 @@
 Gravitational-wave parameter estimation requires millions of waveform
 evaluations per event, a cost that constrains real-time inference and
 population studies.
-We present a fast, fully differentiable neural-network surrogate for the
-precessing numerical-relativity model \NRSur{}, spanning its full
-intrinsic parameter space
-$\lambda=(q,\,\boldsymbol{\chi}_1,\,\boldsymbol{\chi}_2)$
-together with the reference orbital frequency $\omega_0$.
-Rather than a single polarization at a fixed orientation, the surrogate
-predicts the \emph{inertial-frame spherical-harmonic modes} $h_{\ell m}$
-($\ell\leq 4$), so that both polarizations $h_+,h_\times$ at an arbitrary
-orientation $(\iota,\varphi,\psi)$ are reconstructed from one network
-evaluation through an analytic, differentiable mode-to-strain projection.
-Trained on $6\times10^5$ waveforms, it attains a fixed-orientation match
-of mean $0.975$ (median $0.988$) and an orientation-averaged match of
-mean $0.940$ (median $0.975$) for $q\in[1,4]$, $|\boldsymbol{\chi}_{1,2}|\leq 0.8$,
-while keeping the overall strain amplitude physical (median ratio $0.98$).
-It generates a waveform in $\SI{12}{ms}$ (single) and ${\sim}3.5\times10^4$
-per second in batches on a single GPU. Because the mode-to-strain projection is analytic, the surrogate is
-differentiable in both intrinsic and extrinsic parameters, yielding a full
-13-dimensional Fisher matrix (validated against finite differences) and
-gradient-based (HMC/NUTS) parameter estimation.
+We present two differentiable neural-network surrogates for the
+precessing numerical-relativity model \NRSur{}, for mass ratios $q\in[1,4]$ and
+spins $|\boldsymbol{\chi}_{1,2}|\leq 0.8$, and use them to ask which description
+of the signal a network learns best.
+The first predicts the inertial-frame spherical-harmonic modes $h_{\ell m}$
+($\ell\leq 4$) directly, so that both polarizations at any orientation follow from one
+network evaluation and an analytic projection. Trained on $6\times10^5$ waveforms,
+it attains a median match of $0.988$ at fixed orientation and $0.975$ averaged over orientations, generates
+${\sim}3.5\times10^4$ waveforms per second in batches on a single GPU, and yields a
+$13$-dimensional Fisher matrix and gradient-based (HMC/NUTS) parameter estimation.
+In a controlled comparison, accuracy improves each time known kinematics is removed from the
+target: first the precession of the orbital plane, then the orbital phase. Time is a
+better variable than frequency. The best target is the binary's dynamics, the
+orbital phase and the two spins, from which the fits of \NRSur{} give the modes.
+The second surrogate predicts these dynamics and can refine its prediction
+with the model's own rate equations, applied to all times in parallel. Without refinement its
+median sky-averaged mismatch at $60\,M_\odot$ is $2.7\times10^{-4}$, about three times that of the most accurate
+published neural surrogate of \NRSur{}. One refinement gives $7\times10^{-7}$ and two give
+$3\times10^{-9}$, and after two the $99$th percentile is below the published value at every mass tested.
 \end{abstract}
 
 \maketitle
@@ -480,7 +480,229 @@ over noise realizations and the complete precessing parameter space ---
 the inference study proper --- is reserved for the companion
 work~\cite{Modrekiladze:GW_AI:2024}.
 
-%%DYNSECTION%%
+% ------------------------------------------------------------------
+\section{A surrogate built on the binary's dynamics}
+\label{sec:dynamics}
+
+The surrogate of Secs.~\ref{sec:method} and~\ref{sec:results}, which we call
+the \emph{direct-mode} network, learns the emitted modes themselves. Here we ask
+how far it is from the accuracy now available for \NRSur{}, which description of
+the signal a network learns most easily, and what follows from the answer.
+
+\subsection{Benchmark}
+\label{sec:benchmark}
+
+P\"urrer \emph{et al.}~\cite{Puerrer:2026} recently published a neural surrogate
+of the same model, with $25$ networks trained on $5\times10^6$ samples.
+We adopt their accuracy test, which is stricter than the matches of
+Table~\ref{tab:matches}. For a given total mass, the mismatch between
+\NRSur{} and the surrogate is computed with both polarizations, maximized over
+time, polarization angle and orbital phase, and averaged over $27$
+viewing directions, with the
+\texttt{aLIGOLateHighSensitivityP1200087} noise curve and binaries drawn from
+$q\in[1,4]$ and $|\boldsymbol{\chi}_{1,2}|\leq0.8$. We quote quantiles of this
+sky-averaged mismatch over the binaries. Our implementation is independent of
+theirs, and the binaries are drawn afresh from the same distribution, so small differences
+between the two sets of numbers are not meaningful.
+
+On this test the direct-mode network has a median mismatch of
+$3.2\times10^{-2}$ at $60\,M_\odot$ ($120$ binaries), about $400$ times that
+of Ref.~\cite{Puerrer:2026}. The cause is not only the training: the
+per-mode compression of Sec.~\ref{sec:svd} alone gives $5.4\times10^{-4}$,
+so no network with this output could reach the benchmark.
+
+\subsection{Which description of the signal is easiest to learn?}
+\label{sec:representation}
+
+We compare descriptions of the same signals under equal conditions:
+$11\,776$ training binaries, one network ($4$ hidden layers of width $256$),
+$6000$ training steps and $300$ outputs, which are principal components weighted
+by their first-order effect on the strain. The descriptions are: the inertial modes
+against time (the choice of Sec.~\ref{sec:svd}) or against frequency; the modes
+in the coprecessing frame, which follows the orbital plane, against
+time or frequency, with the quaternion that describes the frame; the modes
+in the co-orbital frame, which also removes the orbital phase, with that
+phase and the quaternion; and the \emph{dynamics} alone, meaning the orbital phase
+$\phi(t)$ and the two spins $\boldsymbol{\chi}_{1,2}(t)$. In the last case the
+modes and the frame are computed from the predicted dynamics with the polynomial
+fits that define \NRSur{}, so this description uses more prior knowledge
+than the others.
+
+\begin{table}[t]
+\centering
+\caption{Sky-averaged mismatch at $60\,M_\odot$ for different descriptions of the
+signal, with the same network size, training set and number of outputs
+($48$ test binaries held out from the training distribution, $9$ directions). ``Compression'' is the error of the $300$
+components alone. Network entries give the results of two trainings with different random seeds.}
+\label{tab:representation}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+ & Compression & \multicolumn{2}{c}{Network} \\
+\cmidrule(lr){3-4}
+Description & Median & Median & 95\% \\
+\midrule
+Inertial, time & $5.4\times10^{-4}$ & $(6.4,\,6.0)\times10^{-2}$ & $(1.8,\,1.6)\times10^{-1}$ \\
+Inertial, freq. & $6.0\times10^{-3}$ & $(7.7,\,6.9)\times10^{-2}$ & $(1.9,\,1.8)\times10^{-1}$ \\
+Coprec., time & $1.7\times10^{-5}$ & $(3.1,\,3.8)\times10^{-3}$ & $(1.0,\,1.0)\times10^{-2}$ \\
+Coprec., freq. & $1.5\times10^{-4}$ & $(3.4,\,3.5)\times10^{-2}$ & $(8.6,\,8.8)\times10^{-2}$ \\
+Co-orbital, time & $4.8\times10^{-6}$ & $(9.4,\,7.0)\times10^{-4}$ & $(6.6,\,6.7)\times10^{-3}$ \\
+Dynamics & $2.0\times10^{-6}$ & $(2.6,\,1.9)\times10^{-4}$ & $(2.6,\,2.9)\times10^{-3}$ \\
+\quad 1 refinement & $2.3\times10^{-10}$ & $(2.8,\,2.6)\times10^{-7}$ & $(4.3,\,4.2)\times10^{-5}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:representation} shows two clear trends. First, each step that
+removes known kinematics helps: factoring out the precession of the orbital plane
+lowers the median mismatch by about a factor of $18$, factoring out the orbital phase
+by a further factor of $4$, and predicting the dynamics rather than the
+emitted modes by another factor of $4$. Second, time is a better variable
+than frequency for these signals. In our setup the network trained on the
+frequency-domain coprecessing modes is about $10$ times less accurate than its time-domain
+counterpart, while for the inertial modes, where both do poorly, the two are similar. Precession and merger spread each mode over a range of frequencies
+with interfering contributions, so its Fourier amplitude and phase vary less
+smoothly with the parameters than its time-domain amplitude and phase. The
+frequency-domain result depends on how errors are weighted across the band, for
+which we tried a single choice, so the size of this gap is less certain than its
+sign.
+
+\subsection{Network and refinement}
+\label{sec:refinement}
+
+\NRSur{} computes a waveform in two stages. It first integrates ordinary differential
+equations for the orbital phase, the frame quaternion and the spins over $230$
+time nodes, with rates given by polynomial fits; it then evaluates further fits
+for the modes in the co-orbital frame and rotates them to the inertial
+frame~\cite{Varma:2019csw}. We reimplemented both stages in \textsc{PyTorch}, in
+batched and differentiable form. The result agrees with the reference
+implementation to a relative accuracy of $4\times10^{-13}$, and it makes training
+data cheap: $1.6\times10^6$ solutions take less than $20$ minutes on four CPU cores.
+
+Our second surrogate replaces the sequential integration. A network with
+$2.5\times10^6$ parameters ($5$ hidden layers of width $768$) maps
+$(q,\boldsymbol{\chi}_1,\boldsymbol{\chi}_2)$ to the $200$ leading principal
+components of $\bigl(\phi,\boldsymbol{\chi}_1,\boldsymbol{\chi}_2\bigr)$ on the
+$230$ nodes, and the later stage is kept exact. It was trained on
+$1.6\times10^6$ solutions for $25$ minutes on a four-core CPU. Half of them have
+isotropic spin directions and half follow the distribution of the benchmark test.
+
+Because the equations are known, the prediction can also be checked and corrected. Let
+$u_n$ be the predicted state at node $n$ and $F_n$ one step of the
+\NRSur{} integrator. We evaluate all residuals $r_n=F_n(u)-u_{n+1}$ and their
+Jacobians $M_n$ in one batch, and solve the linear recursion
+\begin{equation}
+  \delta_{n+1}=M_n\,\delta_n+r_n ,\qquad \delta_0=0 ,
+  \label{eq:refine}
+\end{equation}
+for the correction $u_n\to u_n+\delta_n$. The recursion is a product of
+matrices, so it takes $\lceil\log_2 229\rceil=8$ parallel steps instead of $229$
+sequential ones. This is a quasi-Newton iteration of the
+parallel-in-time type~\cite{Lim:2024}: its fixed point is the \NRSur{} solution
+itself, so the network affects how many iterations are needed and not
+the limit they converge to.
+
+\subsection{Accuracy}
+\label{sec:dynaccuracy}
+
+\begin{table}[t]
+\centering
+\caption{Sky-averaged mismatch against \NRSur{} for $1000$ new binaries, and the
+values reported in Ref.~\cite{Puerrer:2026} (Table IV there, $10^4$ binaries).
+The direct-mode row uses $120$ binaries.}
+\label{tab:benchmark}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{Total mass [$M_\odot$]} \\
+\cmidrule(l){3-5}
+Surrogate & & $60$ & $120$ & $300$ \\
+\midrule
+Direct-mode & median & $3.2\times10^{-2}$ & $4.1\times10^{-2}$ & $4.2\times10^{-2}$ \\
+ & 95\% & $1.8\times10^{-1}$ & $2.6\times10^{-1}$ & $2.7\times10^{-1}$ \\
+\addlinespace
+Ref.~\cite{Puerrer:2026} & median & $8.0\times10^{-5}$ & $1.3\times10^{-4}$ & $1.7\times10^{-4}$ \\
+ & 95\% & $3.2\times10^{-4}$ & $5.3\times10^{-4}$ & $7.3\times10^{-4}$ \\
+ & 99\% & $6.2\times10^{-4}$ & $1.1\times10^{-3}$ & $1.6\times10^{-3}$ \\
+\addlinespace
+Dynamics & median & $2.7\times10^{-4}$ & $4.2\times10^{-4}$ & $6.1\times10^{-4}$ \\
+ & 95\% & $3.6\times10^{-3}$ & $4.5\times10^{-3}$ & $6.6\times10^{-3}$ \\
+ & 99\% & $7.6\times10^{-3}$ & $8.8\times10^{-3}$ & $1.3\times10^{-2}$ \\
+\addlinespace
+\quad 1 refinement & median & $7.2\times10^{-7}$ & $1.9\times10^{-6}$ & $4.7\times10^{-6}$ \\
+ & 95\% & $1.6\times10^{-4}$ & $3.9\times10^{-4}$ & $8.0\times10^{-4}$ \\
+ & 99\% & $9.6\times10^{-4}$ & $2.1\times10^{-3}$ & $4.0\times10^{-3}$ \\
+\addlinespace
+\quad 2 refinements & median & $3.2\times10^{-9}$ & $8.4\times10^{-9}$ & $2.4\times10^{-8}$ \\
+ & 95\% & $1.3\times10^{-6}$ & $3.8\times10^{-6}$ & $1.2\times10^{-5}$ \\
+ & 99\% & $1.2\times10^{-5}$ & $3.5\times10^{-5}$ & $1.0\times10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{benchmark_cdf.png}
+  \caption{Fraction of binaries whose sky-averaged mismatch exceeds a given value,
+           at a total mass of $60\,M_\odot$. Crosses: median, $95$th and $99$th
+           percentiles reported in Ref.~\cite{Puerrer:2026}.}
+  \label{fig:benchmark}
+\end{figure}
+
+Table~\ref{tab:benchmark} and Fig.~\ref{fig:benchmark} give the result for
+$1000$ binaries drawn independently of the training set. Without refinement the
+dynamics network improves on the direct-mode network by a factor of about $120$ in
+the median at $60\,M_\odot$, but it does not reach the benchmark: its median
+mismatch is $3$ to $4$ times larger than that of Ref.~\cite{Puerrer:2026}, and its
+$95$th percentile about $10$ times larger. One refinement brings the median about two orders of
+magnitude below the benchmark at $60\,M_\odot$ and a factor of $35$ below at
+$300\,M_\odot$, while the worst few percent of binaries remain comparable to or
+above it. After two
+refinements every quoted quantile is far below the benchmark, and the largest mismatch among
+the $1000$ binaries, $8.6\times10^{-4}$ at $300\,M_\odot$, is below the benchmark's
+$99$th percentile. The accuracy no longer depends strongly on mass ratio: after two refinements
+the median at $60\,M_\odot$ is $2.7\times10^{-9}$ for $q<1.75$ and
+$3.5\times10^{-9}$ for $q>3.25$.
+
+This accuracy is relative to \NRSur{}. The mismatch of
+\NRSur{} with numerical relativity reaches several times $10^{-3}$ at the $95$th
+percentile~\cite{Varma:2019csw}, so beyond this point the error of the underlying
+model dominates. Unlike the networks of Ref.~\cite{Puerrer:2026}, which replace
+the fits of \NRSur{}, the refined surrogate evaluates them. It should be read as
+an accelerated solver with a learned starting point, and only the
+rows without refinement measure what a network has learned.
+
+\subsection{Cost, derivatives and scope}
+\label{sec:dyncost}
+
+We timed the new surrogate only on a four-core CPU. For a single waveform, integrating
+the equations step by step and building the modes takes $\SI{86}{ms}$ in our implementation, against
+$\SI{37}{ms}$ for the surrogate with one refinement. In batches of $64$ the order is
+reversed: $\SI{5.6}{ms}$ per waveform for the exact integration against $\SI{16}{ms}$, because the
+sequential steps are then already well vectorized. The standard
+implementation needs only ${\sim}\SI{12}{ms}$ for one waveform on a single core
+(Table~\ref{tab:speed}), so on a CPU the new surrogate offers accuracy and exact derivatives but no gain in
+speed. The refinement trades more arithmetic for fewer sequential steps, which should suit GPUs
+better, but we have not measured that case.
+
+Derivatives follow from automatic differentiation in forward or reverse mode. We
+compared $\partial h_{\ell m}/\partial\lambda$ with central finite differences of the
+exact solution for all seven parameters and $12$ binaries. With two
+refinements the median relative difference is below $5\times10^{-4}$ for every parameter
+and the largest is $2.4\times10^{-3}$. For the network alone the
+medians range from $3\%$ to $33\%$. A network that reproduces the waveform well can thus
+still have poor derivatives, and the refinement corrects both.
+
+Spins are set at the start of the \NRSur{} time grid, $t=-4300M$, or at a
+reference frequency $\omega_0$. In the second case the equivalent start spins are found
+by Newton iteration, which also supplies the derivative with respect to $\omega_0$. For $17$ binaries with reference frequencies from
+the set used for training, the result agrees with the
+reference implementation to a mismatch of $2\times10^{-5}$ or better. The conversion adds several evaluations of
+the dynamics per waveform. The Fisher matrix
+of Sec.~\ref{sec:diff}, the speeds of Table~\ref{tab:speed} and the recovery of
+Appendix~\ref{app:pe} were obtained with the direct-mode network and
+have not been repeated with the new surrogate.
+
 % ------------------------------------------------------------------
 \section{Discussion}
 \label{sec:discussion}
@@ -556,8 +778,8 @@ that investigation.
 \section{Conclusion}
 \label{sec:conclusion}
 
-We have presented a $5.1\times10^6$-parameter neural-network
-surrogate for \NRSur{} precessing BBH waveforms covering
+We have presented two differentiable surrogates for \NRSur{} precessing BBH
+waveforms. The first is a $5.1\times10^6$-parameter neural network covering
 its full intrinsic parameter space
 $(q,\,\boldsymbol{\chi}_1,\,\boldsymbol{\chi}_2)$
 together with the reference frequency $\omega_0$ ---
@@ -571,10 +793,21 @@ physical (median ratio $0.98$), generates waveforms at ${\sim}3.5\times10^4$~wf/
 (about $430\times$ faster than direct evaluation), and is differentiable with
 respect to both intrinsic and extrinsic parameters --- enabling a full
 $13$-parameter Fisher matrix and gradient-based sampling.
-These properties make it suitable as a drop-in replacement
-for \NRSur{} in nested-sampling
-PE~\cite{Skilling:2006,Veitch:2015,Ashton:2019,Speagle:2020},
-Fisher-matrix studies, and gradient-based inference pipelines.
+These properties make it useful for fast, approximate studies.
+
+On the stricter sky-averaged test of Ref.~\cite{Puerrer:2026}, this network is about
+$400$ times less accurate than the published benchmark. A comparison at equal training
+cost shows why: a network learns the signal far more easily once the precession
+and the orbital phase have been removed, and most easily as the orbital phase and spins
+themselves, in the time domain. Our second surrogate uses this description. With two
+refinements by the rate equations of \NRSur{} it reproduces the model with a median
+mismatch of $3\times10^{-9}$ at $60\,M_\odot$ and lies below the benchmark at every quantile and mass we
+tested. The network alone does not reach the benchmark, so this accuracy
+belongs to the combination of a learned first guess and known equations. At this level the error of the
+surrogate is negligible next to that of \NRSur{} itself, which makes the second surrogate
+suitable for PE~\cite{Skilling:2006,Veitch:2015,Ashton:2019,Speagle:2020}
+when accuracy matters. It is not faster than \NRSur{} on a CPU; measuring its speed on GPUs
+and repeating the inference tests with it are the next steps.
 Code and trained weights are available at
 \href{https://github.com/solipsism1/AIGWsur}{\texttt{github.com/solipsism1/AIGWsur}}.
 

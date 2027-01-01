@@ -227,6 +227,7 @@ def train(a):
     with torch.no_grad():
         pred = (net(F[idx]) * scale).numpy().astype("f8")
         res = []
+        torch.set_num_threads(1)                                        # the scoring runs four at a time
         for q in (c[idx].numpy().astype("f8"), pred):
             h = rebuild(ctx, a.rep, blocks, q, p[idx])
             with ThreadPoolExecutor(4) as ex:

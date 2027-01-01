@@ -13,7 +13,7 @@ projection.
 
 **Paper:** [_A fast, differentiable neural-network surrogate for precessing
 binary black-hole waveforms_](https://arxiv.org/abs/2608.09978), B. Modrekiladze (2026), arXiv:2608.09978.
-The `paper/` directory contains the source of the submitted version.
+The `paper/` directory contains the current source, which is newer than the arXiv version.
 
 This is step one of a two-step program. Matched filtering only finds signals
 that the template bank already contains ("we will only see what we expect to
@@ -60,6 +60,7 @@ curl -L -o data/mode_compressor_v1.h5 \
 │   │   ├── mode_dataset.py       # Coefficient dataset
 │   │   └── generate_waveforms.py # Legacy single-polarization data generation
 │   ├── models/flow.py            # ModeResNetRegressor + build_model()
+│   ├── dynamics/                 # Dynamics surrogate and batched NRSur7dq4 (PyTorch)
 │   ├── physics/
 │   │   ├── swsh.py               # Differentiable spin-weighted spherical harmonics
 │   │   └── projection.py         # Differentiable coeffs → h₊(f), strain model
@@ -73,8 +74,9 @@ curl -L -o data/mode_compressor_v1.h5 \
 │   ├── fisher_modes.py           # 13-parameter Fisher matrix via autodiff
 │   ├── bench_modes_speed.py      # Latency / throughput benchmark
 │   └── pe_demo/                  # NUTS parameter-estimation demo (paper Appendix A)
-├── paper/                        # Paper source as submitted to arXiv
+├── paper/                        # Paper source
 ├── runs/modes_m5_600k_ft/        # Trained weights + eval artifacts
+├── runs/dynamics_v1/             # Dynamics network + benchmark results
 ├── data/                         # SVD compressor + PSD weights
 └── config.modes_v1.yaml          # Production config
 ```
@@ -137,6 +139,60 @@ Everything is differentiable end-to-end: gradients flow through the network,
 the SVD decoder, and the SWSH projection, so `torch.func.jacfwd` /
 `jacrev` give waveform derivatives for Fisher forecasts or gradient-based
 samplers directly.
+
+---
+
+## Dynamics surrogate (higher accuracy)
+
+`src/dynamics/` holds a second surrogate of NRSur7dq4. A network predicts the
+orbital phase and the two spins; NRSur7dq4's own rate equations can then correct
+that prediction, all time nodes at once; the modes follow from the model's fits.
+It is a learned accelerator of the original solver, not a replacement for its
+fits, so it needs the NRSur7dq4 data file at run time.
+
+Sky-averaged mismatch against NRSur7dq4 on the test of
+[arXiv:2607.24960](https://arxiv.org/abs/2607.24960) (1,000 new binaries; 120 for the first row):
+
+| Surrogate | 60 M☉, median / 99% | 120 M☉, median / 99% | 300 M☉, median / 99% |
+|---|---|---|---|
+| Direct-mode network (this repository, v1) | 3.2e-2 / 2.3e-1 | 4.1e-2 / 3.6e-1 | 4.2e-2 / 4.7e-1 |
+| arXiv:2607.24960, as published | 8.0e-5 / 6.2e-4 | 1.3e-4 / 1.1e-3 | 1.7e-4 / 1.6e-3 |
+| Dynamics network alone | 2.7e-4 / 7.6e-3 | 4.2e-4 / 8.8e-3 | 6.1e-4 / 1.3e-2 |
+| + 1 refinement | 7.2e-7 / 9.6e-4 | 1.9e-6 / 2.1e-3 | 4.7e-6 / 4.0e-3 |
+| + 2 refinements | 3.2e-9 / 1.2e-5 | 8.4e-9 / 3.5e-5 | 2.4e-8 / 1.0e-4 |
+
+Speed has been measured on a 4-core CPU only. For one waveform the surrogate with one
+refinement takes 37 ms and exact stepping 86 ms; in batches of 64 exact stepping is
+faster (5.6 ms against 16 ms per waveform). LALSimulation needs about 12 ms for one
+waveform on one core, so on a CPU this surrogate brings accuracy and derivatives, not speed.
+
+```python
+import torch
+from src.dynamics.surrogate import DynamicsSurrogate
+
+sur = DynamicsSurrogate.load("runs/dynamics_v1/model.pt", "/path/to/NRSur7dq4_v1.0.h5")
+# (q, χ1x, χ1y, χ1z, χ2x, χ2y, χ2z), spins at t = -4300 M, shape (batch, 7)
+p = torch.tensor([[1.5, 0.1, 0.2, 0.3, 0.0, -0.1, 0.2]], dtype=torch.float64)
+h = sur.modes(p, refinements=2)        # r h_lm / M, shape (batch, 21, 2000), on sur.t
+h = sur.modes(p, refinements=2, omega_ref=0.021)   # spins given at a reference frequency instead
+h_exact = sur.reference_modes(p)       # NRSur7dq4 itself, batched and differentiable
+```
+
+The shipped weights were trained on the same number of samples from a slightly different
+spin distribution (half isotropic with extra weight on high spins, half the benchmark's), so
+retraining with these commands gives similar but not identical numbers.
+
+Reproduce (every command also takes `--help`; `N=/path/to/NRSur7dq4_v1.0.h5`):
+
+```bash
+for s in 0 1 2 3; do python scripts/train_dynamics.py data --nrsur $N --out data/dyn --seed $s; done
+python scripts/train_dynamics.py train --data data/dyn --out runs/dynamics_v1/model.pt --minutes 25
+python scripts/eval_dynamics.py --model runs/dynamics_v1/model.pt --nrsur $N --out runs/dynamics_v1/eval.npz
+python scripts/check_dynamics_gradients.py --model runs/dynamics_v1/model.pt --nrsur $N
+python scripts/bench_dynamics_speed.py --model runs/dynamics_v1/model.pt --nrsur $N   # --device cuda
+python scripts/compare_representations.py --help                                     # paper Table III
+python scripts/plot_benchmark.py                                                     # paper/benchmark_cdf.png
+```
 
 ---
 
