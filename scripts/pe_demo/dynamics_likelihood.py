@@ -124,7 +124,8 @@ class DynamicsLikelihood:
         return out, g
 
     def find_starts(self, rng, n, lo, hi, scale, iterations=25):
-        """Damped Gauss-Newton from prior draws. Returns points, lnL and local covariances."""
+        """Damped Gauss-Newton from prior draws; only tc uses the injected value, as its initial
+        guess. Returns points, lnL and local covariances."""
         x = rng.uniform(lo, hi, (n, 7)); x[:, 5] = self.truth[5]; D = 7
         sw = (4 * self.df * self.w2).sqrt(); sw = torch.cat([sw, sw])
 

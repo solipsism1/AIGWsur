@@ -93,7 +93,7 @@ def inside(x):
 
 
 def find_starts(L, rng, n, steps=90):
-    """Adam from prior draws; the starting points never use the injected values."""
+    """Adam from prior draws. Only tc uses the injected value, as its initial guess."""
     lo, hi, s = (L.t(v) for v in (LO, HI, SCALE))
     z0 = rng.uniform(LO, HI, (n, D)); z0[:, 5] = 0.0
     z = (L.t(z0) / s).requires_grad_(); opt = torch.optim.Adam([z], lr=0.3)

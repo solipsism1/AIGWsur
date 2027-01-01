@@ -952,8 +952,8 @@ $200$ draws started at the injected point contain only $10$--$20$ effective draw
 parameter. The posterior has a second peak at
 reflected inclination ($\iota>\pi/2$) and a narrow curved degeneracy among
 $(q,\chi_{1z},\chi_{2z})$. The results below therefore use $48$ HMC chains driven
-by the same gradients, started from optimized prior draws that make no use of the
-injected values. We treat $\iota$ and $\varphi$ as angles, with no artificial
+by the same gradients, started from optimized prior draws. These draws use no injected
+values except that of $t_c$, where the optimization begins. We treat $\iota$ and $\varphi$ as angles, with no artificial
 boundaries, and add proposals that move between the peaks. For the flow-map network, the warm-up
 temporarily gives both peaks equal weight, so that the proposals are tuned on both. The split $\hat R$ is at most
 $1.03$ and every parameter has at least $1700$ effective draws for both networks. The
