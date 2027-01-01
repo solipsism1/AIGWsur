@@ -1,7 +1,7 @@
 """Sky-averaged mismatch of the dynamics surrogate against NRSur7dq4.
 
-    python scripts/eval_dynamics.py --model runs/dynamics_v1/model.pt --nrsur NRSur7dq4_v1.0.h5 \
-        --n 1000 --refinements 0 1 2 --workers 4 --out runs/dynamics_v1/eval.npz
+    python scripts/eval_dynamics.py --model runs/flow_map_v1/model.pt --nrsur NRSur7dq4_v1.0.h5 \
+        --n 1000 --refinements 0 1 2 --workers 4 --out runs/flow_map_v1/eval.npz
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def main():
     ap.add_argument("--nrsur", required=True)
     ap.add_argument("--n", type=int, default=1000)
     ap.add_argument("--seed", type=int, default=2026)
-    ap.add_argument("--refinements", type=int, nargs="+", default=[0, 1, 2])
+    ap.add_argument("--refinements", type=int, nargs="+", default=[0, 1])
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
