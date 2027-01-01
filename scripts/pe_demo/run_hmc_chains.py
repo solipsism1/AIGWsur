@@ -16,6 +16,12 @@ one: the template is then perfect, so any offset is prior volume, not waveform e
 
     python scripts/pe_demo/run_hmc_chains.py --data true
     python scripts/pe_demo/run_hmc_chains.py --data surrogate
+
+--model dynamics uses the dynamics surrogate (network alone, no refinement) as the
+template instead; check_dynamics_pe.py then reweights its draws to the refined surrogate
+and to NRSur7dq4 itself.
+
+    python scripts/pe_demo/run_hmc_chains.py --model dynamics --nrsur PATH/NRSur7dq4_v1.0.h5
 """
 from __future__ import annotations
 import argparse, os, sys, time
@@ -221,6 +227,8 @@ def diagnostics(chains):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", choices=["true", "surrogate"], default="true")
+    ap.add_argument("--model", choices=["direct", "dynamics"], default="direct")
+    ap.add_argument("--nrsur", help="NRSur7dq4 data file, needed by --model dynamics")
     ap.add_argument("--snr", type=float, default=25.0)
     ap.add_argument("--chains", type=int, default=48)
     ap.add_argument("--warmup", type=int, default=200)
@@ -232,17 +240,41 @@ def main():
     a = ap.parse_args()
     if a.threads: torch.set_num_threads(a.threads)
     rng = np.random.default_rng(a.seed); torch.manual_seed(a.seed)
-    L = Likelihood(a.data, a.snr, torch.device(a.device), torch.float32)
-    out = a.out or os.path.join(OUTDIR, f"hmc_{a.data}.npz"); t0 = time.time()
+    if a.model == "dynamics":
+        from dynamics_likelihood import DynamicsLikelihood
+        L = DynamicsLikelihood(a.nrsur, level=0, snr=a.snr)
+    else:
+        L = Likelihood(a.data, a.snr, torch.device(a.device), torch.float32)
+    out = a.out or os.path.join(OUTDIR, "hmc_dynamics.npz" if a.model == "dynamics" else f"hmc_{a.data}.npz")
+    t0 = time.time()
 
-    s, sl = find_starts(L, rng, 2 * a.chains)
-    good = s[sl > sl.max() - 25]
-    print(f"{len(good)} of {len(s)} prior starts reached a competitive peak ({time.time()-t0:.0f}s)", flush=True)
-    x = good[np.arange(a.chains) % len(good)] + rng.normal(size=(a.chains, D)) * SCALE * 0.02
-    x[:, WALLS] = np.clip(x[:, WALLS], LO[WALLS] + 1e-6, HI[WALLS] - 1e-6); x = fold(x)
-    ll, g = L.grad(x)
+    own = hasattr(L, "find_starts")                # the dynamics likelihood brings a faster search
+    s, sl, cov = L.find_starts(rng, 64, LO, HI, SCALE) if own else (*find_starts(L, rng, 2 * a.chains), None)
+    g = np.where(sl > sl.max() - 25)[0]
+    print(f"{len(g)} of {len(s)} prior starts reached a competitive peak ({time.time()-t0:.0f}s)", flush=True)
     M = [np.diag((0.15 * SCALE) ** 2)] * 3; eps = np.array([0.5, 0.5, 0.5]); mix = None
+    near = np.empty((0, D))
+    if own:                                        # overdispersed draws around each peak
+        x = np.empty((a.chains, D))
+        for c in range(a.chains):
+            k = g[c % len(g)]; R = np.linalg.cholesky(cov[k]) * 1.5
+            while True:
+                x[c] = s[k] + R @ rng.normal(size=D)
+                if inside(x[c:c + 1])[0]: break
+        # keep proposing to every peak that the search found, even if few chains sit there
+        near = [s[k] + 1.2 * np.linalg.cholesky(cov[k]) @ rng.normal(size=D) for k in np.repeat(g, 60)]
+        near = fold(np.array(near)); near = near[inside(near)]
+        h = hemi(fold(s[g])); mean = lambda k: cov[g][h == k].mean(0) if (h == k).any() else cov[g].mean(0)
+        M = [mean(0), mean(1), M[2]]
+    else:
+        x = s[g][np.arange(a.chains) % len(g)] + rng.normal(size=(a.chains, D)) * SCALE * 0.02
+        x[:, WALLS] = np.clip(x[:, WALLS], LO[WALLS] + 1e-6, HI[WALLS] - 1e-6)
+    x = fold(x); ll, g = L.grad(x)
     hist, keep, keepll, acc, jmp, ind = [], [], [], [[], [], []], [], []
+
+    def save():
+        np.savez_compressed(out, samples=np.array(keep, dtype=np.float32), logl=np.array(keepll, dtype=np.float32),
+                            truth=L.truth, params=np.array(SAMPLED), snr=a.snr, data=a.data, walltime=time.time() - t0)
 
     for it in range(a.warmup + a.samples):
         warm = it < a.warmup
@@ -279,8 +311,10 @@ def main():
         if warm:
             hist.append(x.copy())
             if it + 1 in (15, 30, 45, 60, 80, 110, 150, a.warmup):
-                H = np.concatenate(hist[len(hist) // 2:]); M = metrics(H)
-                mix = Mixture(H, rng)
+                H = np.concatenate(hist[len(hist) // 2:]); old, M = M, metrics(H)
+                if own: M = [old[k] if (hemi(H) == k).sum() <= 200 else M[k] for k in (0, 1)] + M[2:]
+                few = [near[hemi(near) == k] for k in (0, 1) if (hemi(H) == k).sum() < 400]
+                mix = Mixture(np.concatenate([H] + few), rng)
         else:
             keep.append(x.copy()); keepll.append(ll.copy())
         if (it + 1) % 25 == 0:
@@ -288,9 +322,8 @@ def main():
             print(f"{it+1:4d} acc {[round(float(np.mean(c[-20:])),2) for c in acc if c]} jump {np.mean(jmp[-25:]):.3f} "
                   f"indep {np.mean(ind[-50:]) if ind else 0:.3f} bias/sig {np.round((X.mean(0)-L.truth)/X.std(0),2)} "
                   f"flipped {hemi(X).mean():.2f} max {ll.max():.2f} {time.time()-t0:.0f}s", flush=True)
-            if len(keep) > 3:
-                np.savez_compressed(out, samples=np.array(keep, dtype=np.float32), logl=np.array(keepll, dtype=np.float32),
-                                    truth=L.truth, params=np.array(SAMPLED), snr=a.snr, data=a.data, walltime=time.time() - t0)
+            if len(keep) > 3: save()
+    save()
     X = np.array(keep).transpose(1, 0, 2)
     print(f"\n{'param':>7} {'truth':>8} {'mean':>8} {'std':>8} {'bias/sig':>8} {'R-hat':>6} {'ESS':>6}")
     for i, k in enumerate(SAMPLED):

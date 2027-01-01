@@ -86,6 +86,12 @@
 !scripts/pe_demo/check_hmc.py
 !scripts/pe_demo/out/hmc_true.npz
 !scripts/pe_demo/out/hmc_surrogate.npz
+!scripts/pe_demo/spin_table.py
+!scripts/pe_demo/spin_table.npz
+!scripts/pe_demo/dynamics_likelihood.py
+!scripts/pe_demo/check_dynamics_pe.py
+!scripts/pe_demo/out/hmc_dynamics.npz
+!scripts/pe_demo/out/dynamics_pe.npz
 
 # --- Paper (as submitted to arXiv) ---
 !paper/

@@ -73,7 +73,7 @@ curl -L -o data/mode_compressor_v1.h5 \
 │   ├── eval_modes.py             # Match statistics + figures
 │   ├── fisher_modes.py           # 13-parameter Fisher matrix via autodiff
 │   ├── bench_modes_speed.py      # Latency / throughput benchmark
-│   └── pe_demo/                  # NUTS parameter-estimation demo (paper Appendix A)
+│   └── pe_demo/                  # parameter-recovery test (paper Appendix A)
 ├── paper/                        # Paper source
 ├── runs/modes_m5_600k_ft/        # Trained weights + eval artifacts
 ├── runs/dynamics_v1/             # Dynamics network + benchmark results
@@ -251,18 +251,26 @@ for all 13 parameters).
 
 ## Parameter-estimation demo (paper Appendix A)
 
-Cross-injection test: a true NRSur7dq4 signal (`scripts/pe_demo/injection_true_modes.npz`)
-recovered with the surrogate likelihood (zero noise, SNR 25):
+A true NRSur7dq4 signal (`scripts/pe_demo/injection_true_modes.npz`, zero noise, SNR 25)
+recovered with three templates: the direct-mode network, the dynamics network without
+refinement, and NRSur7dq4 itself:
 
 ```bash
 python scripts/pe_demo/run_nuts.py                          # short Pyro NUTS chain, end-to-end demo
-python scripts/pe_demo/run_hmc_chains.py --data true        # 48 chains; the offsets quoted in the paper
-python scripts/pe_demo/run_hmc_chains.py --data surrogate   # control with a perfect template
+python scripts/pe_demo/run_hmc_chains.py --data true        # direct-mode network, 48 chains
 python scripts/pe_demo/check_hmc.py --data true             # independent check, best-fit log-likelihoods
+
+NRSUR=path/to/NRSur7dq4_v1.0.h5                             # Zenodo record 14999310
+python scripts/pe_demo/run_hmc_chains.py --model dynamics --nrsur $NRSUR --warmup 90 --samples 160
+python scripts/pe_demo/check_dynamics_pe.py --nrsur $NRSUR --is-draws 8000   # exact-template posterior and checks
 python scripts/pe_demo/plot_corner.py                       # → paper/pe_corner.png
 ```
 
-The two `run_hmc_chains.py` runs take about 30 minutes each on 2 CPU threads.
+The `run_hmc_chains.py` runs take 30 to 45 minutes each on a 4-core CPU, and
+`check_dynamics_pe.py` about 10. `--data surrogate` injects the direct-mode network's own
+waveform instead (a weaker control than the exact template). `spin_table.npz` stores the
+conversion of the sampled spins to the start of the model's time grid; `spin_table.py`
+rebuilds it in about two minutes.
 
 ---
 
