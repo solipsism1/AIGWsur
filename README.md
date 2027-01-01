@@ -77,7 +77,6 @@ curl -L -o data/mode_compressor_v1.h5 \
 ├── paper/                        # Paper source
 ├── runs/modes_m5_600k_ft/        # Trained weights + eval artifacts
 ├── runs/flow_map_v1/             # Flow-map network + benchmark results
-├── runs/dynamics_v1/             # Earlier single dynamics network
 ├── runs/representation_comparison/  # Which description is easiest to learn (paper Tables III, IV)
 ├── data/                         # SVD compressor + PSD weights
 └── config.modes_v1.yaml          # Production config

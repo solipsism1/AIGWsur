@@ -29,7 +29,7 @@ from scipy.interpolate import CubicSpline, PchipInterpolator
 
 sys.path.append(os.getcwd())
 from scripts.compare_representations import N_OUT, T_EVAL, Context, Net, compress  # noqa: E402
-from scripts.train_dynamics import draw  # noqa: E402
+from scripts.train_flow_map import draw  # noqa: E402
 from src.dynamics.flow_map import N_CH, FlowMap, monomials, segment_targets  # noqa: E402
 from src.dynamics.nrsur_torch import fit_variables, rotate_z  # noqa: E402
 from src.dynamics.rotation import rotate_modes  # noqa: E402
