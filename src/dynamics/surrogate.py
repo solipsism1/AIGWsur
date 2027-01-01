@@ -11,15 +11,16 @@ mass) in the frame defined there, as in NRSur7dq4 and LALSimulation.
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 import torch
 from scipy.interpolate import CubicSpline
 
 from src.dynamics.flow_map import FlowMap
 from src.dynamics.nrsur_torch import NRSur7dq4Torch
-from src.dynamics.reference import spins_at_start, state_at_frequency, to_reference_frame
+from src.dynamics.reference import _backward_guess, spins_at_start, state_at_frequency, to_reference_frame
 from src.dynamics.refine import DynamicsRefiner
-from src.dynamics.rotation import rotate_modes
 
 
 class DynamicsSurrogate:
@@ -27,8 +28,6 @@ class DynamicsSurrogate:
         self.model = NRSur7dq4Torch(nrsur_path, device=device)
         self.refiner = DynamicsRefiner(self.model)
         self.net = net.to(device).eval()
-        T = lambda x: torch.as_tensor(np.asarray(x), dtype=self.model.dtype, device=device)
-        self.to_coorb = T(self.model.spline_matrix(self.model.t_coorb))
         self.t = self.model.t_coorb
 
     @classmethod
@@ -52,18 +51,15 @@ class DynamicsSurrogate:
 
     def modes_from_dynamics(self, params, y):
         """Inertial-frame modes (B, 21, 2000) of r h / M on ``self.t`` (in units of M)."""
-        params = params.to(self.model.dtype)
-        h = self.model.coorbital_modes(params[:, 0], y)
-        z = torch.einsum("nt,btk->bnk", self.to_coorb, y[..., :5])
-        quat = z[..., :4] / z[..., :4].norm(dim=-1, keepdim=True)
-        return rotate_modes(h, quat, z[..., 4])
+        return self.model.inertial_modes(params[:, 0].to(self.model.dtype), y)
 
     def _modes(self, params, omega_ref, dynamics):
         params = params.to(self.model.dtype)
         if omega_ref is None:
             return self.modes_from_dynamics(params, dynamics(params))
         omega_ref = torch.as_tensor(omega_ref, dtype=params.dtype, device=params.device).expand(len(params))
-        start = spins_at_start(dynamics, self.refiner, params, omega_ref)
+        start = spins_at_start(dynamics, partial(state_at_frequency, self.refiner),
+                               partial(_backward_guess, self.refiner), params, omega_ref)
         y = dynamics(start)
         return self.modes_from_dynamics(
             start, to_reference_frame(y, state_at_frequency(self.refiner, start[:, 0], y, omega_ref)))

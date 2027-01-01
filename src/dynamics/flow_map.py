@@ -4,80 +4,34 @@ The 230 time nodes are split into short segments. For each segment one small net
 the state at its start (mass ratio and the two spins in the co-orbital frame) to the
 orbital phase, spins and frame rotation at every node of the segment. The end of one
 segment is the start of the next. Over a short segment this map is close to a low-order
-polynomial, so each network has a cubic skip connection and learns only the remainder.
+polynomial, so each network has a polynomial skip connection and learns only the remainder.
 NRSur7dq4's equations are not used at run time.
 """
 
 from __future__ import annotations
 
-from functools import lru_cache
-from itertools import combinations_with_replacement
-
 import torch
-import torch.nn as nn
 
+from src.dynamics.bank import Bank, monomials
 from src.dynamics.nrsur_torch import fit_variables, quat_mul, rotate_z
 
 N_CH = 10                                            # phase, chi1 (3), chi2 (3), rotation (3)
-DEFAULT_BOUNDS = (0, 29, 58, 87, 116, 140, 160, 175, 188, 200, 210, 219, 229)
+DEFAULT_BOUNDS = (0, 14, 29, 43, 58, 72, 87, 101, 116, 128, 140, 150, 160, 167, 175, 181, 188, 194, 200, 205,
+                  210, 214, 219, 224, 229)                   # 24 segments
 
 
 def conj(q):
     return torch.cat([q[..., :1], -q[..., 1:]], -1)
 
 
-@lru_cache(maxsize=None)
-def _products(n, degree):
-    """For each degree above one: which monomial of the degree below, and which variable, to multiply."""
-    last, table = list(range(n)), []
-    for _ in range(degree - 1):
-        pairs = [(i, j) for i, v in enumerate(last) for j in range(v, n)]
-        table.append(tuple(torch.tensor(c) for c in zip(*pairs)))
-        last = [j for _, j in pairs]
-    return table
-
-
-def monomials(x, degree):
-    """All products of the columns of ``x`` up to ``degree``."""
-    cols = [torch.ones_like(x[..., :1]), x]
-    for i, j in _products(x.shape[-1], degree):
-        cols.append(cols[-1][..., i.to(x.device)] * x[..., j.to(x.device)])
-    return torch.cat(cols, -1)
-
-
-def n_monomials(degree, n=7):
-    return sum(len(list(combinations_with_replacement(range(n), k))) for k in range(degree + 1))
-
-
-class FlowMap(nn.Module):
+class FlowMap(Bank):
     """One network per segment, evaluated together during training (leading axis = segment)."""
 
-    def __init__(self, bounds=DEFAULT_BOUNDS, width=256, depth=3, degree=3):
-        super().__init__()
+    def __init__(self, bounds=DEFAULT_BOUNDS, width=256, depth=3, degree=4):
+        sizes = [b - a for a, b in zip(bounds[:-1], bounds[1:])]
+        super().__init__(len(sizes), max(sizes) * N_CH, width, depth, degree)
         self.config = dict(bounds=tuple(bounds), width=width, depth=depth, degree=degree)
-        self.bounds, self.degree = tuple(bounds), degree
-        K = len(bounds) - 1
-        self.sizes = [b - a for a, b in zip(bounds[:-1], bounds[1:])]
-        n_out, F = max(self.sizes) * N_CH, n_monomials(degree)
-        w0 = lambda *s: nn.Parameter(torch.randn(*s) / s[-2] ** 0.5)
-        self.w_in, self.b_in = w0(K, 7, width), nn.Parameter(torch.randn(K, 1, width) * 0.5)
-        self.w = nn.ParameterList([w0(K, width, width) for _ in range(depth - 1)])
-        self.b = nn.ParameterList([nn.Parameter(torch.zeros(K, 1, width)) for _ in range(depth - 1)])
-        self.w_out = nn.Parameter(torch.zeros(K, width, n_out))
-        self.register_buffer("poly", torch.zeros(K, F, n_out))
-        self.register_buffer("scale", torch.ones(K, 1, n_out))
-        self.register_buffer("in_scale", torch.tensor([1.0] + [1.25] * 6))
-
-    def features(self, q, chiA, chiB):
-        return fit_variables(q, chiA, chiB).to(self.in_scale.dtype) * self.in_scale
-
-    def net(self, x, k=slice(None)):
-        """``x`` (K, B, 7) -> remainder (K, B, n_out) in units of ``scale``."""
-        z = torch.baddbmm(self.b_in[k], x, self.w_in[k])
-        z = nn.functional.silu(z)
-        for w, b in zip(self.w, self.b):
-            z = z + nn.functional.silu(torch.baddbmm(b[k], z, w[k]))
-        return torch.bmm(z, self.w_out[k])
+        self.bounds, self.sizes = tuple(bounds), sizes
 
     def segment(self, k, x):
         """``x`` (B, 7) -> (B, n, 10) for segment ``k``."""

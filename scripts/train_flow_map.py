@@ -1,7 +1,7 @@
 """Train the flow-map network of NRSur7dq4's dynamics (src/dynamics/flow_map.py).
 
     python scripts/train_flow_map.py data  --nrsur NRSur7dq4_v1.0.h5 --out data/flow --seed 0 --n 122880
-    python scripts/train_flow_map.py train --nrsur NRSur7dq4_v1.0.h5 --data data/flow --out runs/flow_map_v1/model.pt --minutes 30
+    python scripts/train_flow_map.py train --nrsur NRSur7dq4_v1.0.h5 --data data/flow --out runs/motion.pt --minutes 40
 
 Run ``data`` with several seeds (in parallel if you like). On a GPU, ``train --stream`` needs no
 ``data`` step: it makes new binaries all the time. Training has two stages: first every
@@ -67,20 +67,20 @@ class Pool:
             self.Y[k, s, :self.net.sizes[k] * N_CH] = v.flatten(1).float()
         self.n = max(self.n, at + len(x))
         if self.subtract:
-            self.Y[:, s] -= self.cubic(self.X[:, s])
+            self.Y[:, s] -= self.polynomial(self.X[:, s])
 
-    def cubic(self, X):
+    def polynomial(self, X):
         return torch.bmm(monomials(X, self.net.degree), self.net.poly)
 
     def keep_remainder(self):
-        """From now on store only what the cubic maps leave for the networks."""
+        """From now on store only what the polynomials leave for the networks."""
         self.subtract = True
         for i in range(0, self.n, 8192):
-            self.Y[:, i:i + 8192] -= self.cubic(self.X[:, i:i + 8192])
+            self.Y[:, i:i + 8192] -= self.polynomial(self.X[:, i:i + 8192])
 
 
 def fit_polynomials(net, pool):
-    """Least-squares cubic skip connections, and the scale of what they leave to the networks."""
+    """Least-squares polynomial skip connections, and the scale of what they leave to the networks."""
     for k in range(len(net.sizes)):
         G = R = 0
         for i in range(0, pool.n, 16384):
@@ -106,7 +106,12 @@ def train(a):
     torch.manual_seed(a.seed)
     dev = a.device
     bounds = tuple(map(int, a.bounds.split(","))) if a.bounds else DEFAULT_BOUNDS
-    net = FlowMap(bounds, a.width, a.depth, a.degree).to(dev)
+    if a.init:
+        ck = torch.load(a.init, map_location="cpu", weights_only=True)
+        bounds, net = ck["config"]["bounds"], FlowMap(**ck["config"]).to(dev)
+        net.load_state_dict(ck["state_dict"])
+    else:
+        net = FlowMap(bounds, a.width, a.depth, a.degree).to(dev)
     sur, rng = NRSur7dq4Torch(a.nrsur, device=dev), np.random.default_rng(10 ** 6 + a.seed)
     new = lambda n: (lambda x: (x, sur.dynamics(x)))(torch.as_tensor(draw(n, rng), device=dev))
     xv, yv = new(4096)                                            # validation, never trained on
@@ -129,11 +134,13 @@ def train(a):
             for i in range(0, len(x), 8192):
                 pool.put(at + i, torch.as_tensor(x[i:i + 8192], device=dev), torch.as_tensor(y[i:i + 8192], device=dev))
             at += len(x)
-    fit_polynomials(net, pool)
+    if not a.init:
+        fit_polynomials(net, pool)
     pool.keep_remainder()
-    net.scale.copy_(pool.Y[:, :65536].std(1, keepdim=True).clamp_min(1e-6))
+    if not a.init:
+        net.scale.copy_(pool.Y[:, :65536].std(1, keepdim=True).clamp_min(1e-6))
     print(f"{pool.n} binaries, {sum(p.numel() for p in net.parameters())} network parameters")
-    print("cubic maps only: ", phase_report(net, xv, yv, late), flush=True)
+    print("at the start: ", phase_report(net, xv, yv, late), flush=True)
 
     # quaternion components count twice as an angle; 2 x 2 matches the weight of the rotation vector
     chain_w = (late[:, None] * torch.tensor([2.0] * 4 + CHANNEL_WEIGHT[:7], device=dev)).float()
@@ -175,13 +182,14 @@ def train(a):
     def chain_loss():
         """End-to-end error of frame, phase and spins: prediction errors feed the later segments."""
         i = torch.randint(0, pool.n, (a.batch // 2,), device=dev)
-        p, Y = pool.params[i], pool.Y[:, i] + pool.cubic(pool.X[:, i])
+        p, Y = pool.params[i], pool.Y[:, i] + pool.polynomial(pool.X[:, i])
         with torch.no_grad():
             true = net.chain(p, lambda k, *_: Y[k, :, :net.sizes[k] * N_CH].reshape(len(p), -1, N_CH))
         d = net(p) - true
         return (d * chain_w).pow(2).sum(-1).mean()
 
-    run(a.minutes * (1 - a.chain), a.lr, segment_loss, "segments", 200)
+    if a.chain < 1:
+        run(a.minutes * (1 - a.chain), a.lr, segment_loss, "segments", 200)
     if a.chain:
         swap(net, ema)
         ema[:] = [p.detach().clone() for p in net.parameters()]
@@ -218,14 +226,15 @@ if __name__ == "__main__":
     d.set_defaults(fn=make_data)
     t.add_argument("--data")
     t.add_argument("--stream", action="store_true")
+    t.add_argument("--init", help="continue from this checkpoint")
     t.add_argument("--pool", type=int, default=262144, help="binaries kept in memory with --stream")
     t.add_argument("--refresh", type=int, default=50, help="steps between new batches of 4096 binaries")
     t.add_argument("--minutes", type=float, default=30)
     t.add_argument("--chain", type=float, default=0.3, help="fraction of the time spent on the whole chain")
     t.add_argument("--width", type=int, default=256)
     t.add_argument("--depth", type=int, default=3)
-    t.add_argument("--degree", type=int, default=3)
-    t.add_argument("--bounds", default="")
+    t.add_argument("--degree", type=int, default=4, help="order of the polynomial skip connection")
+    t.add_argument("--bounds", default="", help="time nodes that separate the segments, comma-separated")
     t.add_argument("--batch", type=int, default=512)
     t.add_argument("--lr", type=float, default=4e-3)
     t.add_argument("--log", type=float, default=60)

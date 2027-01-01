@@ -135,6 +135,7 @@ class NRSur7dq4Torch:
         uniq, inv = np.unique(node_idx, return_inverse=True)
         self.mode_node, self.mode_node_inv = uniq, torch.as_tensor(inv.ravel(), device=device)
         self.to_mode_nodes = T(self.spline_matrix(self.t_coorb[uniq]))
+        self.to_coorb = T(self.spline_matrix(self.t_coorb))
 
     def spline_matrix(self, t_out) -> np.ndarray:
         """Linear map from values on the 230 nodes to a natural cubic spline at ``t_out``."""
@@ -215,15 +216,27 @@ class NRSur7dq4Torch:
 
     def coorbital_modes(self, q, y, basis=None):
         """Co-orbital modes (B, 21, N) in ``MODES`` order on ``t_coorb`` (or a resampled basis)."""
-        v = self.coorbital_nodes(q, y)
-        basis = self.basis if basis is None else basis
-        c = {(l, m, p): v[:, s] @ b for (l, m, p, s), b in zip(self.pieces, basis)}
-        out = []
-        for l, m in MODES:
-            if m == 0:
-                out.append(torch.complex(c[l, 0, "real"], c[l, 0, "imag"]))
-            else:
-                a = abs(m)
-                rp, rm, ip, im = (c[l, a, p] for p in ("Re+", "Re-", "Im+", "Im-"))
-                out.append(torch.complex(rp - rm, im - ip) if m > 0 else torch.complex(rp + rm, ip + im))
-        return torch.stack(out, 1)
+        return assemble_modes(self.coorbital_nodes(q, y), self.pieces, self.basis if basis is None else basis)
+
+    def inertial_modes(self, q, y):
+        """Inertial-frame modes r h_lm / M (B, 21, 2000) on ``t_coorb`` for dynamics ``y``."""
+        from src.dynamics.rotation import rotate_modes
+        z = torch.einsum("nt,btk->bnk", self.to_coorb, y[..., :5])
+        return rotate_modes(self.coorbital_modes(q, y), z[..., :4] / z[..., :4].norm(dim=-1, keepdim=True), z[..., 4])
+
+
+def assemble_modes(values, pieces, basis):
+    """Values (B, 248) of the mode components at their time nodes -> complex modes (B, 21, N).
+
+    ``pieces`` lists (l, m, part, slice of ``values``), and ``basis`` the interpolants of each.
+    """
+    c = {(l, m, p): values[:, s] @ b for (l, m, p, s), b in zip(pieces, basis)}
+    out = []
+    for l, m in MODES:
+        if m == 0:
+            out.append(torch.complex(c[l, 0, "real"], c[l, 0, "imag"]))
+        else:
+            a = abs(m)
+            rp, rm, ip, im = (c[l, a, p] for p in ("Re+", "Re-", "Im+", "Im-"))
+            out.append(torch.complex(rp - rm, im - ip) if m > 0 else torch.complex(rp + rm, ip + im))
+    return torch.stack(out, 1)
