@@ -1,7 +1,7 @@
 """Sky-averaged mismatch of the neural surrogate against NRSur7dq4.
 
-    python scripts/eval_dynamics.py --model runs/standalone_v1/model.pt --nrsur NRSur7dq4_v1.0.h5 \
-        --n 1000 --workers 4 --out runs/standalone_v1/eval.npz
+    python scripts/eval_dynamics.py --model runs/standalone_v2/model.pt --nrsur NRSur7dq4_v1.0.h5 \
+        --n 1000 --workers 4 --out runs/standalone_v2/eval.npz
 
 For a checkpoint of the motion networks alone (runs/flow_map_v1/model.pt), the modes come from
 NRSur7dq4's fits, and ``--refinements 0 1 2`` also scores corrections with its rate equations.

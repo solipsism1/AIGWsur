@@ -103,7 +103,7 @@
 !runs/
 /runs/*
 !runs/flow_map_v1/
-!runs/standalone_v1/
+!runs/standalone_v2/
 !runs/representation_comparison/
 !runs/modes_m5_600k_ft/
 !runs/modes_m5_600k_ft/best_model.pt

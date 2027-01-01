@@ -4,7 +4,7 @@ The 230 time nodes are split into short segments. For each segment one small net
 the state at its start (mass ratio and the two spins in the co-orbital frame) to the
 orbital phase, spins and frame rotation at every node of the segment. The end of one
 segment is the start of the next. Over a short segment this map is close to a low-order
-polynomial, so each network has a cubic skip connection and learns only the remainder.
+polynomial, so each network has a polynomial skip connection and learns only the remainder.
 NRSur7dq4's equations are not used at run time.
 """
 
@@ -16,7 +16,8 @@ from src.dynamics.bank import Bank, monomials
 from src.dynamics.nrsur_torch import fit_variables, quat_mul, rotate_z
 
 N_CH = 10                                            # phase, chi1 (3), chi2 (3), rotation (3)
-DEFAULT_BOUNDS = (0, 29, 58, 87, 116, 140, 160, 175, 188, 200, 210, 219, 229)
+DEFAULT_BOUNDS = (0, 14, 29, 43, 58, 72, 87, 101, 116, 128, 140, 150, 160, 167, 175, 181, 188, 194, 200, 205,
+                  210, 214, 219, 224, 229)                   # 24 segments
 
 
 def conj(q):
@@ -26,7 +27,7 @@ def conj(q):
 class FlowMap(Bank):
     """One network per segment, evaluated together during training (leading axis = segment)."""
 
-    def __init__(self, bounds=DEFAULT_BOUNDS, width=256, depth=3, degree=3):
+    def __init__(self, bounds=DEFAULT_BOUNDS, width=256, depth=3, degree=4):
         sizes = [b - a for a, b in zip(bounds[:-1], bounds[1:])]
         super().__init__(len(sizes), max(sizes) * N_CH, width, depth, degree)
         self.config = dict(bounds=tuple(bounds), width=width, depth=depth, degree=degree)

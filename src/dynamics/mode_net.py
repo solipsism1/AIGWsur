@@ -41,7 +41,7 @@ class ModeNet(Bank):
 
     def values(self, x):
         """Mode components (B, n_values) at their own times from the networks' inputs."""
-        out = self.cubic(x) + self.net(x) * self.scale
+        out = self.polynomial(x) + self.net(x) * self.scale
         return out[self.where[0], :, self.where[1]].T
 
     def forward(self, q, y):

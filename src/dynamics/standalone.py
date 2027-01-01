@@ -1,7 +1,7 @@
 """Standalone neural surrogate of NRSur7dq4: parameters -> networks -> waveform modes.
 
     from src.dynamics.standalone import NeuralSurrogate
-    h = NeuralSurrogate.load("runs/standalone_v1/model.pt").modes(params)
+    h = NeuralSurrogate.load("runs/standalone_v2/model.pt").modes(params)
 
 ``FlowMap`` gives the binary's motion and ``ModeNet`` the modes in the co-orbital frame; the rest
 is the rotation to the inertial frame. A third, small bank gives the orbital frequency, which is
@@ -40,7 +40,7 @@ class FrequencyNet(Bank):
         return self.features(q, rotate_z(u[..., 1:4], u[..., 0]), rotate_z(u[..., 4:7], u[..., 0]))
 
     def forward(self, x):
-        return (self.cubic(x) + self.net(x) * self.scale)[..., 0].T.double()
+        return (self.polynomial(x) + self.net(x) * self.scale)[..., 0].T.double()
 
 
 class NeuralSurrogate(torch.nn.Module):

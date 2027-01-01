@@ -64,6 +64,6 @@ class Bank(nn.Module):
             z = z + nn.functional.silu(torch.baddbmm(b[k], z, w[k]))
         return torch.bmm(z, self.w_out[k])
 
-    def cubic(self, x):
+    def polynomial(self, x):
         """The polynomial part, (K, B, 7) -> (K, B, n_out)."""
         return torch.bmm(monomials(x, self.degree), self.poly)

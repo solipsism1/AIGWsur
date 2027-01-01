@@ -2,7 +2,7 @@
 trained flow map into one standalone surrogate (src/dynamics/standalone.py).
 
     python scripts/train_mode_net.py --nrsur NRSur7dq4_v1.0.h5 --data data/flow \
-        --motion runs/flow_map_v1/model.pt --out runs/standalone_v1/model.pt --minutes 30
+        --motion runs/motion.pt --out runs/standalone_v2/model.pt --minutes 10
 
 ``--data`` is the folder written by ``train_flow_map.py data``. The targets are the values of
 NRSur7dq4's co-orbital modes on those trajectories, each at its own time node; the time nodes are those of
@@ -83,7 +83,7 @@ def fit_polynomials(net, X, Y, n):
         net.poly[i] = torch.linalg.solve(G + 1e-9 * G.diagonal().mean() * eye, M.T @ Y[i, :len(M)].double()).float()
     dev = net.poly.device
     for i in range(0, X.shape[1], 16384):
-        Y[:, i:i + 16384] -= net.cubic(X[:, i:i + 16384].to(dev)).cpu()
+        Y[:, i:i + 16384] -= net.polynomial(X[:, i:i + 16384].to(dev)).cpu()
     net.scale.copy_(Y[:, :65536].std(1, keepdim=True).clamp_min(1e-9))
 
 
@@ -139,7 +139,7 @@ def train_modes(a, sur):
         with torch.no_grad():
             r = []
             for x, y in zip(Xv.split(128, 1), Yv.split(128, 1)):
-                true = (net.cubic(x) + y)[k, :, j].T
+                true = (net.polynomial(x) + y)[k, :, j].T
                 r.append((size2(full((net.net(x) * net.scale - y)[k, :, j].T)) / size2(full(true))) ** 0.5)
         return "/".join(f"{v:.1e}" for v in np.percentile(torch.cat(r).cpu().numpy(), (50, 95, 99)))
 

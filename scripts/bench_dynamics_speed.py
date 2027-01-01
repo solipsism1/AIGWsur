@@ -1,6 +1,6 @@
 """Time per waveform for the standalone network, and for versions that use NRSur7dq4's fits.
 
-    python scripts/bench_dynamics_speed.py --model runs/standalone_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
+    python scripts/bench_dynamics_speed.py --model runs/standalone_v2/model.pt --nrsur NRSur7dq4_v1.0.h5
 """
 import argparse
 import os

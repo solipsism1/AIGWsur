@@ -76,8 +76,8 @@ curl -L -o data/mode_compressor_v1.h5 \
 │   └── pe_demo/                  # NUTS parameter-estimation demo (paper Appendix A)
 ├── paper/                        # Paper source
 ├── runs/modes_m5_600k_ft/        # Trained weights + eval artifacts
-├── runs/standalone_v1/           # Standalone network + benchmark results
-├── runs/flow_map_v1/             # Its motion networks alone, scored with NRSur7dq4's mode fits
+├── runs/standalone_v2/           # Standalone network + benchmark results
+├── runs/flow_map_v1/             # Earlier 12-step motion networks, scored with NRSur7dq4's mode fits
 ├── runs/representation_comparison/  # Which description is easiest to learn (paper Tables III, IV)
 ├── data/                         # SVD compressor + PSD weights
 └── config.modes_v1.yaml          # Production config
@@ -147,9 +147,9 @@ samplers directly.
 ## Dynamics surrogate (higher accuracy)
 
 `src/dynamics/standalone.py` is a second, much more accurate surrogate of NRSur7dq4, made of
-networks only. A chain of 12 small networks advances the binary's orbital phase, spins and
-frame through 12 consecutive time segments; 202 very small networks turn the spins at 202 times into the
-waveform modes of the co-orbital frame; the rest is a rotation. One 24 MB file holds all weights,
+networks only. A chain of 24 small networks advances the binary's orbital phase, spins and
+frame through 24 consecutive time segments; 202 very small networks turn the spins at 202 times into the
+waveform modes of the co-orbital frame; the rest is a rotation. One 34 MB file holds all weights,
 NRSur7dq4's data file and equations are not used at run time, and every step is differentiable.
 
 Sky-averaged mismatch against NRSur7dq4 on the test of
@@ -159,17 +159,16 @@ Sky-averaged mismatch against NRSur7dq4 on the test of
 |---|---|---|---|
 | Direct-mode network (this repository, v1) | 3.2e-2 / 2.3e-1 | 4.1e-2 / 3.6e-1 | 4.2e-2 / 4.7e-1 |
 | arXiv:2607.24960, as published | 8.0e-5 / 6.2e-4 | 1.3e-4 / 1.1e-3 | 1.7e-4 / 1.6e-3 |
-| **Standalone network** | 3.7e-6 / 2.8e-5 | 6.7e-6 / 5.1e-5 | 1.1e-5 / 7.9e-5 |
-| Same motion networks with NRSur7dq4's mode fits | 3.6e-6 / 2.8e-5 | 6.6e-6 / 5.0e-5 | 1.1e-5 / 7.9e-5 |
+| **Standalone network** | 8.3e-7 / 6.6e-6 | 1.6e-6 / 1.4e-5 | 2.8e-6 / 2.7e-5 |
 
-On a 4-core CPU the standalone network takes about 16 ms for one waveform and 3.4 ms per
+On a 4-core CPU the standalone network takes about 17 ms for one waveform and 3.1 ms per
 waveform in batches of 64. LALSimulation needs about 12 ms for one waveform on one core.
 
 ```python
 import torch
 from src.dynamics.standalone import NeuralSurrogate
 
-sur = NeuralSurrogate.load("runs/standalone_v1/model.pt")       # device="cuda" for a GPU
+sur = NeuralSurrogate.load("runs/standalone_v2/model.pt")       # device="cuda" for a GPU
 # (q, χ1x, χ1y, χ1z, χ2x, χ2y, χ2z), spins at t = -4300 M, shape (batch, 7)
 p = torch.tensor([[1.5, 0.1, 0.2, 0.3, 0.0, -0.1, 0.2]], dtype=torch.float64)
 h = sur.modes(p)                       # r h_lm / M, shape (batch, 21, 2000), on sur.t
@@ -183,11 +182,11 @@ Reproduce (every command also takes `--help`; `N=/path/to/NRSur7dq4_v1.0.h5`):
 
 ```bash
 for s in 0 1 2 3; do python scripts/train_flow_map.py data --nrsur $N --out data/flow --seed $s; done
-python scripts/train_flow_map.py train --nrsur $N --data data/flow --out runs/flow_map_v1/model.pt --minutes 30 --chain 0.25
-python scripts/train_mode_net.py --nrsur $N --data data/flow --files 1 --motion runs/flow_map_v1/model.pt --out runs/standalone_v1/model.pt --minutes 10 --minutes-frequency 2
-python scripts/eval_dynamics.py --model runs/standalone_v1/model.pt --nrsur $N --out runs/standalone_v1/eval.npz
-python scripts/check_dynamics_gradients.py --model runs/standalone_v1/model.pt --nrsur $N
-python scripts/bench_dynamics_speed.py --model runs/standalone_v1/model.pt --nrsur $N   # --device cuda
+python scripts/train_flow_map.py train --nrsur $N --data data/flow --out runs/motion.pt --minutes 40 --chain 0.3
+python scripts/train_mode_net.py --nrsur $N --data data/flow --files 1 --motion runs/motion.pt --out runs/standalone_v2/model.pt --minutes 10 --minutes-frequency 2
+python scripts/eval_dynamics.py --model runs/standalone_v2/model.pt --nrsur $N --out runs/standalone_v2/eval.npz
+python scripts/check_dynamics_gradients.py --model runs/standalone_v2/model.pt --nrsur $N
+python scripts/bench_dynamics_speed.py --model runs/standalone_v2/model.pt --nrsur $N   # --device cuda
 python scripts/compare_representations.py --help                                     # paper Table III
 python scripts/compare_dynamics_targets.py --help                                    # paper Table IV
 python scripts/plot_benchmark.py                                                     # paper/benchmark_cdf.png
