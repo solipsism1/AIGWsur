@@ -1,7 +1,7 @@
 """Appendix A likelihood with the dynamics surrogate (Sec. "dynamics") as the template.
 
 Same signal, band, PSD, priors and sampled parameters as run_hmc_chains.py. ``level`` picks
-the template: 0 is the network alone, 1 or 2 add that many refinements, "exact" is
+the template: 0 is the flow-map network alone, 1 or 2 add that many refinements, "exact" is
 NRSur7dq4 itself. Spins are converted to t = -4300 M with spin_table.py.
 
 The signal file holds NRSur7dq4 modes cut where the orbital frequency corresponds to 25 Hz
@@ -22,7 +22,7 @@ from src.dynamics.surrogate import DynamicsSurrogate
 from src.physics.swsh import SWSHProjector
 from scipy.interpolate import CubicSpline
 
-MODEL = "runs/dynamics_v1/model.pt"
+MODEL = "runs/flow_map_v1/model.pt"
 INJ_NPZ, PSD_NPZ = "scripts/pe_demo/injection_true_modes.npz", "data/psd_weights_band.npz"
 MTOT, FS, N, PEAK, TAPER = 50.0, 4096.0, 4544, 4352, 192      # the grid of src/data/mode_waveforms.py
 MSEC = MTOT * 4.925490947641267e-6

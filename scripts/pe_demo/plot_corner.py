@@ -1,8 +1,8 @@
 """Corner plot + bias table for the recovery test (paper Appendix A).
 
 One true NRSur7dq4 signal, recovered with three templates: the direct-mode network
-(run_hmc_chains.py), the dynamics network without refinement (run_hmc_chains.py --model
-dynamics), and NRSur7dq4 itself (the dynamics-network draws reweighted by
+(run_hmc_chains.py), the flow-map network (run_hmc_chains.py --model
+dynamics), and NRSur7dq4 itself (the flow-map draws reweighted by
 check_dynamics_pe.py). The last one is the exact-template reference: its offsets come from
 the shape of the posterior and not from waveform error.
 Bias is (posterior mean - injected) / posterior std.
@@ -40,7 +40,7 @@ def main():
     exact, w_exact = load_exact()
     runs = [("direct-mode network", direct, w_direct, "#E69F00", "-", truth),
             ("NRSur7dq4 (exact template)", exact, w_exact, "0.35", "-", truth_dyn),
-            ("dynamics network, no refinement", dyn, w_dyn, "#0072B2", "--", truth_dyn)]
+            ("flow-map network", dyn, w_dyn, "#0072B2", "--", truth_dyn)]
     for name, s, w, _, _, t in runs:
         print(f"\n{name}, {len(s)} draws\n{'param':>7} {'truth':>9} {'mean':>9} {'std':>9} {'bias/sig':>9}")
         for i, k in enumerate(keys):

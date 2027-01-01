@@ -252,8 +252,8 @@ for all 13 parameters).
 ## Parameter-estimation demo (paper Appendix A)
 
 A true NRSur7dq4 signal (`scripts/pe_demo/injection_true_modes.npz`, zero noise, SNR 25)
-recovered with three templates: the direct-mode network, the dynamics network without
-refinement, and NRSur7dq4 itself:
+recovered with three templates: the direct-mode network, the flow-map network, and
+NRSur7dq4 itself:
 
 ```bash
 python scripts/pe_demo/run_nuts.py                          # short Pyro NUTS chain, end-to-end demo

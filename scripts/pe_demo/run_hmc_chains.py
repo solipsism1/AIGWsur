@@ -17,7 +17,7 @@ one: the template is then perfect, so any offset is prior volume, not waveform e
     python scripts/pe_demo/run_hmc_chains.py --data true
     python scripts/pe_demo/run_hmc_chains.py --data surrogate
 
---model dynamics uses the dynamics surrogate (network alone, no refinement) as the
+--model dynamics uses the flow-map network (no refinement) as the
 template instead; check_dynamics_pe.py then reweights its draws to the refined surrogate
 and to NRSur7dq4 itself.
 
@@ -137,8 +137,9 @@ class Mixture:
     FREE = [SAMPLED.index(k) for k in ("q", "chi2z", "iota", "lndL")]
     SHEARED = [SAMPLED.index(k) for k in ("chi1z", "tc", "phi")]
 
-    def __init__(self, X, rng, K=8, nu=6.0, infl=1.15):
-        self.nu = nu; h = hemi(X); self.parts = []
+    def __init__(self, X, rng, K=8, nu=6.0, infl=1.15, tilt=0.0):
+        """``tilt``: log-weight that the draws X gave to the flipped hemisphere, removed here."""
+        self.nu = nu; h = hemi(X); self.parts = []; u = np.exp(-tilt * h)
         for k in (0, 1):
             if (h == k).sum() < 40: continue
             Y = unfold(X[h == k], k) / SCALE; mid = Y.mean(0); co = {}; use = list(self.FREE)
@@ -147,7 +148,7 @@ class Mixture:
                 co[i] = np.linalg.solve(F.T @ F + 1e-2 * np.eye(F.shape[1]), F.T @ Y[:, i]); use = use + [i]
             Z = self._shear(Y, mid, co)
             pi, mu, C = self._em(Z, rng, K if len(Y) > 400 else 2)
-            weight = np.clip((h == k).mean(), 0.1, 0.9)
+            weight = np.clip(u[h == k].sum() / u.sum(), 0.1, 0.9)
             for infl_k, share in ((infl, 0.9), (6.0, 0.1)):
                 self.parts.append((k, weight * share, mid, co, pi, mu, C * infl_k))
         tot = sum(q[1] for q in self.parts); self.parts = [(q[0], q[1] / tot) + q[2:] for q in self.parts]
@@ -253,7 +254,7 @@ def main():
     g = np.where(sl > sl.max() - 25)[0]
     print(f"{len(g)} of {len(s)} prior starts reached a competitive peak ({time.time()-t0:.0f}s)", flush=True)
     M = [np.diag((0.15 * SCALE) ** 2)] * 3; eps = np.array([0.5, 0.5, 0.5]); mix = None
-    near = np.empty((0, D))
+    near = np.empty((0, D)); tilt, level_until = 0.0, 0
     if own:                                        # overdispersed draws around each peak
         x = np.empty((a.chains, D))
         for c in range(a.chains):
@@ -266,6 +267,10 @@ def main():
         near = fold(np.array(near)); near = near[inside(near)]
         h = hemi(fold(s[g])); mean = lambda k: cov[g][h == k].mean(0) if (h == k).any() else cov[g].mean(0)
         M = [mean(0), mean(1), M[2]]
+        # Most of the warm-up levels the two inclination peaks, so that both get a well-fitted
+        # metric and proposal. Its last 15 steps and all samples use the true posterior.
+        if (h == 0).any() and (h == 1).any():
+            tilt = sl[g][h == 0].max() - sl[g][h == 1].max(); level_until = a.warmup - 15
     else:
         x = s[g][np.arange(a.chains) % len(g)] + rng.normal(size=(a.chains, D)) * SCALE * 0.02
         x[:, WALLS] = np.clip(x[:, WALLS], LO[WALLS] + 1e-6, HI[WALLS] - 1e-6)
@@ -277,7 +282,7 @@ def main():
                             truth=L.truth, params=np.array(SAMPLED), snr=a.snr, data=a.data, walltime=time.time() - t0)
 
     for it in range(a.warmup + a.samples):
-        warm = it < a.warmup
+        warm = it < a.warmup; T = tilt if it < level_until else 0.0
         # --- HMC. Hemisphere metrics are only reversible if the hemisphere is unchanged.
         pooled = rng.random() < 0.15; kind = np.full(len(x), 2) if pooled else hemi(x)
         C = np.array([M[k] for k in kind]); R = np.linalg.cholesky(C)
@@ -288,7 +293,7 @@ def main():
             m = m + 0.5 * e * gy; y = y + e * np.einsum("nij,nj->ni", C, m)
             ly, gy = L.grad(y); m = m + 0.5 * e * np.nan_to_num(gy)
         K1 = 0.5 * np.einsum("ni,nij,nj->n", m, C, m); yf = fold(y)
-        la = np.where(inside(yf) & np.isfinite(ly), ly - ll + K0 - K1, -np.inf)
+        la = np.where(inside(yf) & np.isfinite(ly), ly - ll + K0 - K1 + T * (hemi(yf) - hemi(x)), -np.inf)
         if not pooled: la[hemi(yf) != kind] = -np.inf
         ok = np.log(rng.random(len(x))) < la
         flip = ok & ((y[:, IOTA] % TWOPI) > np.pi); gy[flip, IOTA] *= -1     # gradient of the folded point
@@ -301,20 +306,20 @@ def main():
         # --- jumps: phi + pi, and/or iota -> pi - iota with phi reflected about a random axis
         y = x.copy(); u = rng.random(len(x)); j = u < 0.6; y[j, PHI] += np.pi; k = u > 0.4
         y[k, IOTA] = np.pi - y[k, IOTA]; y[k, PHI] = -y[k, PHI] + rng.uniform(0, TWOPI, k.sum())
-        y = fold(y); lj = L.value(y); ok = np.log(rng.random(len(x))) < lj - ll; x[ok], ll[ok] = y[ok], lj[ok]; ch = ok; jmp.append(ok.mean())
+        y = fold(y); lj = L.value(y); ok = np.log(rng.random(len(x))) < lj - ll + T * (hemi(y) - hemi(x)); x[ok], ll[ok] = y[ok], lj[ok]; ch = ok; jmp.append(ok.mean())
         if mix is not None:
             for _ in range(4):
                 y = fold(mix.draw(rng, len(x))); ly = np.where(inside(y), L.value(y), -np.inf)
-                ok = np.log(rng.random(len(x))) < ly - ll + mix.logpdf(x) - mix.logpdf(y)
+                ok = np.log(rng.random(len(x))) < ly - ll + mix.logpdf(x) - mix.logpdf(y) + T * (hemi(y) - hemi(x))
                 x[ok], ll[ok] = y[ok], ly[ok]; ch = ch | ok; ind.append(ok.mean())
         if ch.any(): ll, g = L.grad(x)
         if warm:
             hist.append(x.copy())
-            if it + 1 in (15, 30, 45, 60, 80, 110, 150, a.warmup):
+            if it + 1 in (15, 30, 45, 60, 80, 110, 150, level_until or a.warmup) and it < (level_until or a.warmup):
                 H = np.concatenate(hist[len(hist) // 2:]); old, M = M, metrics(H)
                 if own: M = [old[k] if (hemi(H) == k).sum() <= 200 else M[k] for k in (0, 1)] + M[2:]
                 few = [near[hemi(near) == k] for k in (0, 1) if (hemi(H) == k).sum() < 400]
-                mix = Mixture(np.concatenate([H] + few), rng)
+                mix = Mixture(np.concatenate([H] + few), rng, tilt=T)
         else:
             keep.append(x.copy()); keepll.append(ll.copy())
         if (it + 1) % 25 == 0:

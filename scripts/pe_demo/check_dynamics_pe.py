@@ -1,6 +1,6 @@
 """Compare the Appendix A posterior for three templates, and check the chains.
 
-Input: the draws of run_hmc_chains.py --model dynamics (network alone as the template).
+Input: the draws of run_hmc_chains.py --model dynamics (flow-map network as the template).
 1. Reweight them to the refined surrogate and to NRSur7dq4 itself. The likelihoods are
    evaluated directly, so the reweighted posteriors carry no sampler approximation beyond
    the original draws.
