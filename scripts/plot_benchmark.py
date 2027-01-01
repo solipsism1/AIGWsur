@@ -1,0 +1,37 @@
+"""Exceedance curves of the sky-averaged mismatch (paper Fig. benchmark_cdf)."""
+import argparse
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--dynamics", default="runs/dynamics_v1/eval.npz")
+ap.add_argument("--direct", default="runs/dynamics_v1/direct_mode_eval.npz")
+ap.add_argument("--out", default="paper/benchmark_cdf.png")
+a = ap.parse_args()
+
+d, old = np.load(a.dynamics), np.load(a.direct)
+curves = [("Direct-mode network", old["sky_average"][:, 0], "#8a8a8a", "-")]
+style = {0: ("Dynamics network", "#eb6834", "-"), 1: ("+ 1 refinement", "#2a78d6", "--"),
+         2: ("+ 2 refinements", "#1baf7a", "-.")}
+for k, m in zip(d["refinements"], d["sky_average"]):
+    curves.append((style[int(k)][0], m[:, 0], *style[int(k)][1:]))
+
+fig, ax = plt.subplots(figsize=(3.4, 2.7), dpi=400)
+for name, m, color, ls in curves:
+    m = np.sort(m)
+    ax.step(m, 1 - np.arange(len(m)) / len(m), where="pre", color=color, ls=ls, lw=1.5, label=name)
+ax.plot([7.96e-5, 3.21e-4, 6.17e-4], [0.5, 0.05, 0.01], "x", color="k", ms=5, mew=1.3, ls="none",
+        label="Pürrer et al. (2026)", zorder=5)
+ax.set(xscale="log", yscale="log", xlim=(1e-10, 1), ylim=(1e-3, 1.5),
+       xlabel=r"Sky-averaged mismatch at $60\,M_\odot$", ylabel="Fraction of binaries above")
+ax.grid(alpha=0.25, lw=0.5)
+ax.spines[["top", "right"]].set_visible(False)
+ax.tick_params(labelsize=7)
+ax.xaxis.label.set_size(8)
+ax.yaxis.label.set_size(8)
+ax.legend(fontsize=6, frameon=False, loc="lower left")
+fig.tight_layout(pad=0.4)
+fig.savefig(a.out)

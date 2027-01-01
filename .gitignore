@@ -63,6 +63,10 @@
 !scripts/train_modes.py
 !scripts/train_dynamics.py
 !scripts/eval_dynamics.py
+!scripts/check_dynamics_gradients.py
+!scripts/compare_representations.py
+!scripts/plot_benchmark.py
+!scripts/bench_dynamics_speed.py
 !scripts/eval_modes.py
 !scripts/fisher_modes.py
 !scripts/finetune_modes_match.py
@@ -91,6 +95,7 @@
 !paper/hplus_whitened.png
 !paper/hplus_orientation.png
 !paper/pe_corner.png
+!paper/benchmark_cdf.png
 
 # --- Trained weights + compression basis (release artifacts) ---
 !runs/

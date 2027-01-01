@@ -39,8 +39,9 @@ def work(job):
     p = torch.as_tensor(params)
     with torch.no_grad():
         ref = resample(sur.t, sur.reference_modes(p), t)
-        out = [[sky_mismatch(a, b, t, MASSES, psd) for a, b in zip(ref, resample(sur.t, sur.modes(p, k), t))]
-               for k in refinements]
+        pred = [resample(sur.t, sur.modes(p, k), t) for k in refinements]
+    # outside no_grad: the metric maximizes over time and phase with automatic derivatives
+    out = [[sky_mismatch(x, y, t, MASSES, psd) for x, y in zip(ref, h)] for h in pred]
     return np.array(out)
 
 

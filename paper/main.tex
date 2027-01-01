@@ -106,18 +106,19 @@ work forgoes waveform generation altogether, training neural networks to
 estimate the Bayesian posterior
 directly~\cite{George:2018,Gabbard:2019,Green:2020,Dax:2021tsq}.
 Neural surrogates for precessing-spin waveforms have recently appeared
-for effective-one-body (EOB) models~\cite{Thomas:2022,Whittall:2026};
-however, no neural surrogate exists for \NRSur{} specifically~---
-the highest-fidelity precessing NR-based model~---
-and none of these surrogates is differentiable, which precludes
-gradient-based samplers and analytic sensitivity studies.
+for effective-one-body (EOB) models~\cite{Thomas:2022,Whittall:2026} and,
+concurrently with this work, for \NRSur{} itself~\cite{Puerrer:2026}.
+A direct \textsc{JAX} implementation of \NRSur{} is also
+available~\cite{JAXNRSur:2025}. Differentiable waveforms of this kind open
+the way to gradient-based samplers and analytic sensitivity studies.
 
-In this work we construct a fully differentiable surrogate for
-\NRSur{} covering its full intrinsic parameter space --- the mass ratio
+In this work we construct two differentiable surrogates for \NRSur{} and use them
+to ask which description of the signal a network learns best.
+The first covers its full intrinsic parameter space --- the mass ratio
 and the two spin vectors, $(q,\,\chi_{1x},\,\chi_{1y},\,\chi_{1z},
 \,\chi_{2x},\,\chi_{2y},\,\chi_{2z})$ --- augmented by the reference
 orbital frequency $\omega_0$, for eight input dimensions in total.
-Crucially, the surrogate targets the \emph{inertial-frame
+It targets the \emph{inertial-frame
 spherical-harmonic modes} $h_{\ell m}$ rather than a single polarization
 at a fixed orientation: an analytic spin-weighted-spherical-harmonic
 projection then yields $h_+,h_\times$ at any orientation, so the
@@ -128,6 +129,11 @@ available with respect to the extrinsic parameters as well as the intrinsic
 ones. The model is lightweight ($5.1\times 10^6$ parameters),
 runs on commodity GPUs, and is released publicly
 with a simple Python interface.
+
+The second surrogate (Sec.~\ref{sec:dynamics}) predicts the orbital phase and the spins
+instead of the emitted modes, and can correct its own prediction with the rate
+equations of \NRSur{}. It is far more accurate, and we compare it
+with the accuracy reported in Ref.~\cite{Puerrer:2026} on the same test.
 
 % ------------------------------------------------------------------
 \section{Method}
@@ -384,7 +390,7 @@ where the likelihood demands many waveforms in parallel --- the surrogate
 reaches ${\sim}3.5\times10^4$ waveforms per second, about $430\times$ faster
 than direct \NRSur{} evaluation. This is the operating point that matters for
 inference, and it is achieved while delivering both polarizations at arbitrary
-orientation and exact gradients, neither of which the direct model provides.
+orientation and exact gradients of the surrogate.
 Each waveform now entails decoding $21$ time-domain modes and the SWSH
 projection of Eq.~\eqref{eq:projection}, so the model is heavier than a
 single-polarization surrogate: the single-waveform latency ($\SI{12}{ms}$) is
@@ -403,8 +409,8 @@ is differentiable, the gradient
 $\partial\tilde{h}/\partial\lambda$
 is available via automatic differentiation~\cite{Baydin:2018}
 at negligible additional cost.
-This enables two applications not possible with
-tabulated surrogates such as \NRSur{}:
+This enables two applications that the standard, non-differentiable
+implementation of \NRSur{} does not directly support:
 
 \textit{Fisher-matrix estimation.}
 The Fisher information matrix~\cite{Cutler:1994pb,Poisson:1995ef},
@@ -424,9 +430,7 @@ whose derivatives propagate through the network and the per-mode decode --- but
 also in the extrinsic parameters $(\iota,\varphi,\psi,\ln d_L,t_c)$, whose
 derivatives flow through the projection and the standard distance and
 time-shift factors. This yields a full $13$-dimensional Fisher matrix from
-automatic differentiation~\cite{Paszke:2019}, a capability that tabulated
-surrogates such as \NRSur{} cannot provide for the extrinsic parameters
-analytically. We validated the autodiff derivatives against finite differences,
+automatic differentiation~\cite{Paszke:2019}. We validated the autodiff derivatives against finite differences,
 with per-parameter agreement above $0.9999$; the primary advantage of AD is
 \emph{exactness}: no step-size selection, no truncation error, and no numerical
 cancellation near singular points of the waveform. The resulting Fisher matrix
@@ -476,12 +480,13 @@ over noise realizations and the complete precessing parameter space ---
 the inference study proper --- is reserved for the companion
 work~\cite{Modrekiladze:GW_AI:2024}.
 
+%%DYNSECTION%%
 % ------------------------------------------------------------------
 \section{Discussion}
 \label{sec:discussion}
 
 \paragraph{High-$q$ regime.}
-A limitation of the current model is its accuracy at high mass ratio: the
+A limitation of the direct-mode network is its accuracy at high mass ratio: the
 orientation-averaged mean match falls from $0.983$ at $q<1.75$ to $0.874$ at
 $q>3.25$. This region corresponds to the boundary of \NRSur{}'s own validity
 range ($q\leq4$) and likely reflects a combination of (i)~reduced training-data
@@ -502,18 +507,17 @@ size (the $(2,\pm1)$ overlap rose from $0.24$ to $0.94$ between $2.5\times10^5$
 and $6\times10^5$ training waveforms), suggesting the subdominant modes are
 data-limited rather than capacity-limited. A coprecessing-frame representation,
 which factors out the orbital precession before modeling the modes, is the
-natural next step and is expected to sharpen these modes substantially.
+natural remedy. Section~\ref{sec:dynamics} tests this expectation: it lowers the
+median mismatch by more than an order of magnitude at equal training cost.
 
 \paragraph{Comparison to existing surrogates.}
 Neural-network surrogates for precessing-spin EOB models have been
 presented by Thomas et al.~\cite{Thomas:2022} (SEOBNRv4PHM) and
 Whittall \& Pratten~\cite{Whittall:2026} (SEOBNRv5PHM, $q\leq10$,
 with demonstrated Bayesian PE on real events).
-To our knowledge, no neural surrogate has been published for
-\NRSur{} specifically~--- an NR-based model whose accuracy ceiling
-lies above that of any current EOB approximant in the precessing
-regime~\cite{Varma:2019csw}~--- nor are any of these surrogates
-differentiable with respect to the physical parameters.
+For \NRSur{} itself, the closest work is that of P\"urrer
+\emph{et al.}~\cite{Puerrer:2026}, whose accuracy we use as the benchmark of
+Sec.~\ref{sec:dynamics}.
 The aligned-spin neural surrogates of~\cite{Chua:2018woh,Khan:2020fso}
 also do not cover the full precessing-spin space.
 A distinct recent direction uses agentic large language models to
@@ -529,7 +533,7 @@ $\sim\!\SI{13}{ms}$ per-waveform cost is comparable to ours for a single
 waveform, though our model amortizes to $\sim\!3.5\times10^4$ per second in
 batches. These figures are not directly comparable: the two works target
 different approximants and parameter spaces, GWAgent optimizes for analytic
-interpretability, and our surrogate uniquely provides orientation-complete,
+interpretability, and our surrogates provide orientation-complete,
 both-polarization, differentiable waveforms.
 
 \paragraph{Outlook.}
@@ -582,19 +586,20 @@ neural-network surrogate of \NRSur{} with a differentiable \textsc{JAX}
 waveform-to-likelihood pipeline, which overlaps with some of our results. The two
 constructions are architecturally complementary: Ref.~\cite{Puerrer:2026} mirrors
 \NRSur{}'s internal coprecessing decomposition with a bank of 25 networks
-($4.8\times10^{7}$ parameters), whereas we model the inertial-frame radiation
-field directly with a single compact network ($5.1\times10^{6}$ parameters).
-Beyond this, the present work differs in two respects. First, our surrogate is
+($4.8\times10^{7}$ parameters), whereas our first surrogate models the inertial-frame radiation
+field directly with a single compact network ($5.1\times10^{6}$ parameters)
+and our second predicts the dynamics and refines them with the equations of
+\NRSur{}.
+Beyond this, the present work differs in two respects. First, our direct-mode network is
 trained \emph{through} its own differentiable mode-to-strain projection,
 fine-tuning directly on the PSD-weighted match (Sec.~\ref{sec:training}) rather
 than on a node-level regression loss. Second, we demonstrate gradient-based
 parameter estimation end to end: the recovery of Appendix~\ref{app:pe} draws
 $\nabla_{\lambda}\log\mathcal{L}$ from reverse-mode automatic differentiation at
 every leapfrog step, whereas the inference demonstrations of
-Ref.~\cite{Puerrer:2026} employ gradient-free nested sampling. Conversely, their
-coprecessing-frame representation attains higher waveform fidelity, supporting
-the expectation of Sec.~\ref{sec:discussion} that factoring out precession before
-learning is the natural route to sharpening the subdominant modes; we view the
+Ref.~\cite{Puerrer:2026} employ gradient-free nested sampling. Their
+accuracy, well above that of our direct-mode network, motivated the surrogate of
+Sec.~\ref{sec:dynamics}; we view the
 two works as convergent evidence that fast, differentiable surrogates of \NRSur{}
 are the right infrastructure for gradient-based gravitational-wave inference.
 
