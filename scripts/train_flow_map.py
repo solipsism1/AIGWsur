@@ -20,11 +20,21 @@ import numpy as np
 import torch
 
 sys.path.append(os.getcwd())
-from scripts.train_dynamics import draw  # noqa: E402
 from src.dynamics.flow_map import DEFAULT_BOUNDS, N_CH, FlowMap, conj, monomials, segment_targets  # noqa: E402
 from src.dynamics.nrsur_torch import NRSur7dq4Torch, quat_mul  # noqa: E402
 
 CHANNEL_WEIGHT = [1, 10, 10, 10, 3, 3, 3, 2, 2, 2.0]     # 1 rad of phase ~ 0.1 of primary spin
+
+
+def draw(n, rng):
+    """Half as in arXiv:2607.24960 (uniform cube, clipped to |chi|=0.8), half isotropic."""
+    q = rng.uniform(1, 4, n)
+    cube = rng.uniform(-0.8, 0.8, (n, 2, 3))
+    r = np.linalg.norm(cube, axis=-1, keepdims=True)
+    cube = np.where(r > 0.8, cube * 0.8 / r, cube)
+    iso = rng.normal(size=(n, 2, 3))
+    iso *= 0.8 * rng.uniform(size=(n, 2, 1)) / np.linalg.norm(iso, axis=-1, keepdims=True)
+    return np.c_[q, np.where(rng.uniform(size=(n, 1, 1)) < 0.5, cube, iso).reshape(n, 6)]
 
 
 def make_data(a):

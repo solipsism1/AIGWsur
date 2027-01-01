@@ -8,7 +8,7 @@ import numpy as np
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--dynamics", default="runs/flow_map_v1/eval.npz")
-ap.add_argument("--direct", default="runs/dynamics_v1/direct_mode_eval.npz")
+ap.add_argument("--direct", default="runs/modes_m5_600k_ft/eval/sky_mismatch.npz")
 ap.add_argument("--out", default="paper/benchmark_cdf.png")
 a = ap.parse_args()
 

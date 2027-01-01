@@ -29,7 +29,7 @@ import torch
 from scipy.interpolate import CubicSpline
 
 sys.path.append(os.getcwd())
-from scripts.train_dynamics import draw  # noqa: E402
+from scripts.train_flow_map import draw  # noqa: E402
 from src.dynamics.nrsur_torch import MODES, NRSur7dq4Torch, fit_variables  # noqa: E402
 from src.dynamics.refine import DynamicsRefiner  # noqa: E402
 from src.dynamics.rotation import rotate_modes  # noqa: E402

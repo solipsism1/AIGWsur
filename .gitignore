@@ -61,7 +61,6 @@
 !scripts/verify_mode_model.py
 !scripts/generate_mode_dataset.py
 !scripts/train_modes.py
-!scripts/train_dynamics.py
 !scripts/train_flow_map.py
 !scripts/eval_dynamics.py
 !scripts/check_dynamics_gradients.py
@@ -108,7 +107,6 @@
 # --- Trained weights + compression basis (release artifacts) ---
 !runs/
 /runs/*
-!runs/dynamics_v1/
 !runs/flow_map_v1/
 !runs/representation_comparison/
 !runs/modes_m5_600k_ft/
@@ -118,6 +116,7 @@
 !runs/modes_m5_600k_ft/eval/eval_arrays.npz
 !runs/modes_m5_600k_ft/eval/mode_eval_summary.json
 !runs/modes_m5_600k_ft/eval/fisher.npz
+!runs/modes_m5_600k_ft/eval/sky_mismatch.npz
 !data/
 /data/*
 # mode_compressor_v1.h5 ships as a GitHub Release asset (66 MB)
