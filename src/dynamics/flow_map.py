@@ -10,6 +10,7 @@ NRSur7dq4's equations are not used at run time.
 
 from __future__ import annotations
 
+from functools import lru_cache
 from itertools import combinations_with_replacement
 
 import torch
@@ -25,14 +26,22 @@ def conj(q):
     return torch.cat([q[..., :1], -q[..., 1:]], -1)
 
 
-def monomials(x, degree):
-    """All products of the columns of ``x`` up to ``degree``, built degree by degree."""
-    cols = [torch.ones_like(x[..., :1])]
-    prev = [(i, x[..., i]) for i in range(x.shape[-1])]
-    cols.append(x)
+@lru_cache(maxsize=None)
+def _products(n, degree):
+    """For each degree above one: which monomial of the degree below, and which variable, to multiply."""
+    last, table = list(range(n)), []
     for _ in range(degree - 1):
-        prev = [(j, p * x[..., j]) for i, p in prev for j in range(i, x.shape[-1])]
-        cols.append(torch.stack([p for _, p in prev], -1))
+        pairs = [(i, j) for i, v in enumerate(last) for j in range(v, n)]
+        table.append(tuple(torch.tensor(c) for c in zip(*pairs)))
+        last = [j for _, j in pairs]
+    return table
+
+
+def monomials(x, degree):
+    """All products of the columns of ``x`` up to ``degree``."""
+    cols = [torch.ones_like(x[..., :1]), x]
+    for i, j in _products(x.shape[-1], degree):
+        cols.append(cols[-1][..., i.to(x.device)] * x[..., j.to(x.device)])
     return torch.cat(cols, -1)
 
 

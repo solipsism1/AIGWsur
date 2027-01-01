@@ -1,6 +1,6 @@
 """Time per waveform for the stages of the dynamics surrogate, and for exact stepping.
 
-    python scripts/bench_dynamics_speed.py --model runs/dynamics_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
+    python scripts/bench_dynamics_speed.py --model runs/flow_map_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
 """
 import argparse
 import os
