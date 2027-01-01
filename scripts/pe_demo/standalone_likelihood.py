@@ -1,37 +1,48 @@
-"""Appendix A likelihood with the dynamics surrogate (Sec. "dynamics") as the template.
+"""Appendix A likelihood with the standalone network (Sec. "dynamics" of the paper) as the template.
 
 Same signal, band, PSD, priors and sampled parameters as run_hmc_chains.py. ``level`` picks
-the template: 0 is the flow-map network alone, 1 or 2 add that many refinements, "exact" is
-NRSur7dq4 itself. Spins are converted to t = -4300 M with spin_table.py.
+the template: "network", or "exact" for NRSur7dq4 itself, which needs its data file. Spins are
+converted from the reference frequency to t = -4300 M with the network's own spin evolution,
+tabulated by spin_table.py.
 
 The signal file holds NRSur7dq4 modes cut where the orbital frequency corresponds to 25 Hz
 and tapered over 192 samples, so templates are cut and tapered at the same frequency.
 """
 from __future__ import annotations
 import os, sys
+import multiprocessing as mp
 import numpy as np
 import torch
 
 sys.path.append(os.getcwd())
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import yaml
-from spin_table import OMEGA0, SpinTable
-from src.dynamics.nrsur_torch import MODES
+from direction import strain
+from spin_table import OMEGA0, SpinTable, convert_exact, convert_network
+from src.dynamics.nrsur_torch import MODES, NRSur7dq4Torch
 from src.dynamics.reference import state_at_frequency, to_reference_frame
-from src.dynamics.surrogate import DynamicsSurrogate
+from src.dynamics.refine import DynamicsRefiner
+from src.dynamics.standalone import NeuralSurrogate
 from src.physics.swsh import SWSHProjector
 from scipy.interpolate import CubicSpline
 
-MODEL = "runs/flow_map_v1/model.pt"
+MODEL = "runs/standalone_v2/model.pt"
 INJ_NPZ, PSD_NPZ = "scripts/pe_demo/injection_true_modes.npz", "data/psd_weights_band.npz"
 MTOT, FS, N, PEAK, TAPER = 50.0, 4096.0, 4544, 4352, 192      # the grid of src/data/mode_waveforms.py
 MSEC = MTOT * 4.925490947641267e-6
 AMP = MTOT * 1.476625038 / 3.0856775814913673e19              # r h / M -> strain at 1 Mpc
 
 
-class DynamicsLikelihood:
-    def __init__(self, nrsur, level=0, snr=25.0, signal="file"):
-        self.sur = DynamicsSurrogate.load(MODEL, nrsur); self.level = level
+def _forked(name, x, level):
+    return getattr(_shared, name)(x, level)
+
+
+class StandaloneLikelihood:
+    def __init__(self, nrsur=None, level="network", snr=25.0):
+        """``nrsur``: path of NRSur7dq4's data file, needed only for level "exact"."""
+        self.net = NeuralSurrogate.load(MODEL); self.level = level
+        if nrsur:
+            self.model = NRSur7dq4Torch(nrsur); self.refiner = DynamicsRefiner(self.model)
         self.table = SpinTable(); self.dtype = torch.float64
         T = lambda x: torch.as_tensor(np.asarray(x), dtype=self.dtype)
         self.t_const = T
@@ -40,7 +51,7 @@ class DynamicsLikelihood:
         w = np.load(PSD_NPZ); assert np.allclose(w["freqs"], f[band], atol=1e-6)
         self.w2 = T(w["weights"]); self.freqs = T(f[band]); self.df = f[1]
         # strain on the model's uneven time nodes -> samples -> band-limited transform, as one matrix
-        t = np.asarray(self.sur.t); grid = (np.arange(N) - PEAK) / FS / MSEC
+        t = self.net.t.numpy(); grid = (np.arange(N) - PEAK) / FS / MSEC
         live = (grid >= t[0]) & (grid <= t[-1]); S = np.zeros((N, len(t)))
         S[live] = CubicSpline(t, np.eye(len(t)))(grid[live])
         F = np.fft.rfft(S, axis=0)[band]; self.F = T(np.concatenate([F.real, F.imag]))
@@ -58,8 +69,7 @@ class DynamicsLikelihood:
         # the signal file puts sample PEAK at the (2,2) peak; templates have t = 0 at the total
         # amplitude peak. The fixed difference is the injected value of tc.
         self.truth[5] = self._align()
-        if signal == "exact":
-            self.d = self._template(T(self.truth)[None], "exact")[0].detach()
+        self._start_workers()
 
     def inner(self, a, b):
         n = len(self.freqs)
@@ -67,15 +77,20 @@ class DynamicsLikelihood:
 
     def waveform(self, x, level):
         """Strain (B, 2000) on the model's time nodes, tapered, for (q, chi1z, chi2z, iota, .., phi)."""
-        s = self.sur; start = self.table(x[:, :3])
-        y = s.model.dynamics(start) if level == "exact" else s.dynamics(start, level)
-        om = torch.full_like(x[:, 0], OMEGA0)
-        modes = s.modes_from_dynamics(start, to_reference_frame(y, state_at_frequency(s.refiner, start[:, 0], y, om)))
-        Y = self.swsh.forward(x[:, 3], x[:, 6]).to(modes.dtype)
-        z = torch.einsum("bm,bmn->bn", Y, modes)
+        net, om = self.net, torch.full_like(x[:, 0], OMEGA0)
+        start = x[:, 7:] if x.shape[1] > 7 else self.table(x[:, :3]); q = start[:, 0]
+        if level == "exact":
+            y = self.model.dynamics(start); state = state_at_frequency(self.refiner, q, y, om)
+        else:
+            y = net.motion(start); state = net.state_at(q, y, om)
+        y = to_reference_frame(y, state)
+        h = self.model.coorbital_modes(q, y) if level == "exact" else net.mode_net(q, y)
+        z = torch.einsum("nt,btk->bnk", net.to_samples, y[..., :5])
+        z = strain(h, z[..., :4] / z[..., :4].norm(dim=-1, keepdim=True), z[..., 4], x[:, 3], x[:, 6])
         h = np.cos(2 * self.psi) * z.real - np.sin(2 * self.psi) * z.imag
         with torch.no_grad():                                 # the cut moves by less than a sample per HMC step
-            k = s.refiner._fits(start[:, 0], y[..., 4:])[..., 2]; tn = self.t_const(s.model.t)
+            k = self.refiner._fits(q, y[..., 4:])[..., 2] if level == "exact" else net.frequency(net.frequency.states(q, y))
+            tn = net.t_nodes[:k.shape[1]]
             i = ((k > self.omega_low).to(torch.int8).argmax(1)).clamp_min(1)[:, None]
             a, b = k.gather(1, i - 1), k.gather(1, i)
             t0 = tn[i - 1] + ((self.omega_low - a) / (b - a)).clamp_min(0) * (tn[i] - tn[i - 1])
@@ -91,7 +106,7 @@ class DynamicsLikelihood:
     def _align(self):
         tc = np.linspace(-3e-4, 3e-4, 601); x = np.repeat(self.truth[None], 2, 0)
         with torch.no_grad():
-            x[:, 5] = 0; h = self._template(self.t_const(x[:1]), "exact")[0]; n = len(self.freqs)
+            x[:, 5] = 0; h = self._template(self.t_const(x[:1]), self.level)[0]; n = len(self.freqs)
             H = torch.complex(h[:n], h[n:]); D = torch.complex(self.d[:n], self.d[n:])
             sh = torch.exp(2j * np.pi * self.freqs * self.t_const(tc)[:, None])
             return float(tc[int((4 * self.df * (D.conj() * H * sh).real * self.w2).sum(1).argmax())])
@@ -109,24 +124,67 @@ class DynamicsLikelihood:
         b = self.table.box.numpy()
         return ((x[:, :3] >= b[:, 0]) & (x[:, :3] <= b[:, 1])).all(1) & np.isfinite(x).all(1)
 
+    def _start_workers(self):
+        """Batches are split over forked processes, one per thread of torch: the many small
+        operations of a waveform would wait for each other in threads. The processes start at
+        the first call and keep the data of that moment; call this again if the data change."""
+        self.workers = torch.get_num_threads(); self.forks = None
+
+    def _values(self, x, level):
+        with torch.no_grad(): return (self._ll(self.t_const(x), level).numpy(),)
+
+    def _gradients(self, x, level):
+        y = self.t_const(x).requires_grad_(); ll = self._ll(y, level); ll.sum().backward()
+        return ll.detach().numpy(), y.grad.numpy()
+
+    def _starts(self, x, level):
+        y = self.t_const(x[:, :3]); near = self.table(y)
+        out = convert_exact(self.model, self.refiner, self.net, y, near) if level == "exact" else convert_network(self.net, y, near)
+        return (out.detach().numpy(),)
+
+    def _run(self, name, x, level):
+        """Outputs of the method ``name`` for the usable rows of x, and the mask of these rows."""
+        global _shared
+        ok = self._usable(x); jobs = [(name, c, level) for c in np.array_split(x[ok], self.workers) if len(c)]
+        if self.workers == 1:
+            out = [getattr(self, name)(c, level) for _, c, _ in jobs]
+        else:
+            if self.forks is None:
+                _shared = self; self.forks = mp.get_context("fork").Pool(self.workers, torch.set_num_threads, (1,))
+            out = self.forks.starmap(_forked, jobs, 1)
+        return [np.concatenate(u) for u in zip(*out)], ok
+
     def value(self, x, level=None):
-        out, ok = np.full(len(x), -np.inf), self._usable(x)
-        if ok.any():
-            with torch.no_grad():
-                out[ok] = self._ll(self.t_const(x[ok]), level).numpy()
+        """lnL of every row (q, chi1z, chi2z, iota, lndL, tc, phi). Seven more columns, if present,
+        are (q, chi1, chi2) at t = -4300 M and replace the spin table."""
+        out = np.full(len(x), -np.inf); v, ok = self._run("_values", x, level)
+        if v: out[ok] = v[0]
         return out
 
+    def start_spins(self, x, level):
+        """(q, chi1, chi2) at t = -4300 M by root search instead of the table, for rows inside its box."""
+        v, ok = self._run("_starts", x, level); assert ok.all()
+        return v[0]
+
     def grad(self, x):
-        out, g, ok = np.full(len(x), -np.inf), np.zeros_like(x), self._usable(x)
-        if ok.any():
-            y = self.t_const(x[ok]).requires_grad_(); ll = self._ll(y); ll.sum().backward()
-            out[ok], g[ok] = ll.detach().numpy(), y.grad.numpy()
+        out, g = np.full(len(x), -np.inf), np.zeros_like(x); v, ok = self._run("_gradients", x, None)
+        if v: out[ok], g[ok] = v
         return out, g
 
+    def best_tc(self, x, width, n=321):
+        """Set tc of every row to the peak of its cross-correlation with the data."""
+        tc = np.linspace(-width, width, n)[1:-1]; x = x.copy(); x[:, 5] = 0; k = len(self.freqs)
+        with torch.no_grad():
+            E = torch.exp(2j * np.pi * self.freqs * self.t_const(tc)[:, None]); D = torch.complex(self.d[:k], self.d[k:])
+            for c in np.array_split(np.arange(len(x)), len(x) // 64 + 1):
+                h = self._template(self.t_const(x[c]), self.level)
+                x[c, 5] = tc[((D.conj() * torch.complex(h[:, :k], h[:, k:]) * self.w2) @ E.T).real.argmax(1).numpy()]
+        return x
+
     def find_starts(self, rng, n, lo, hi, scale, iterations=25):
-        """Damped Gauss-Newton from prior draws; only tc uses the injected value, as its initial
-        guess. Returns points, lnL and local covariances."""
-        x = rng.uniform(lo, hi, (n, 7)); x[:, 5] = self.truth[5]; D = 7
+        """Damped Gauss-Newton from prior draws, with tc from the cross-correlation with the
+        data. No injected values are used. Returns points, lnL and local covariances."""
+        x = self.best_tc(rng.uniform(lo, hi, (n, 7)), hi[5]); D = 7
         sw = (4 * self.df * self.w2).sqrt(); sw = torch.cat([sw, sw])
 
         def res(y):

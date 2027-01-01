@@ -17,11 +17,10 @@ one: the template is then perfect, so any offset is prior volume, not waveform e
     python scripts/pe_demo/run_hmc_chains.py --data true
     python scripts/pe_demo/run_hmc_chains.py --data surrogate
 
---model dynamics uses the flow-map network (no refinement) as the
-template instead; check_dynamics_pe.py then reweights its draws to the refined surrogate
-and to NRSur7dq4 itself.
+--model standalone uses the standalone network as the template instead;
+check_standalone_pe.py then reweights its draws to NRSur7dq4 itself.
 
-    python scripts/pe_demo/run_hmc_chains.py --model dynamics --nrsur PATH/NRSur7dq4_v1.0.h5
+    python scripts/pe_demo/run_hmc_chains.py --model standalone
 """
 from __future__ import annotations
 import argparse, os, sys, time
@@ -228,8 +227,7 @@ def diagnostics(chains):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", choices=["true", "surrogate"], default="true")
-    ap.add_argument("--model", choices=["direct", "dynamics"], default="direct")
-    ap.add_argument("--nrsur", help="NRSur7dq4 data file, needed by --model dynamics")
+    ap.add_argument("--model", choices=["direct", "standalone"], default="direct")
     ap.add_argument("--snr", type=float, default=25.0)
     ap.add_argument("--chains", type=int, default=48)
     ap.add_argument("--warmup", type=int, default=200)
@@ -241,15 +239,15 @@ def main():
     a = ap.parse_args()
     if a.threads: torch.set_num_threads(a.threads)
     rng = np.random.default_rng(a.seed); torch.manual_seed(a.seed)
-    if a.model == "dynamics":
-        from dynamics_likelihood import DynamicsLikelihood
-        L = DynamicsLikelihood(a.nrsur, level=0, snr=a.snr)
+    if a.model == "standalone":
+        from standalone_likelihood import StandaloneLikelihood
+        L = StandaloneLikelihood(snr=a.snr)
     else:
         L = Likelihood(a.data, a.snr, torch.device(a.device), torch.float32)
-    out = a.out or os.path.join(OUTDIR, "hmc_dynamics.npz" if a.model == "dynamics" else f"hmc_{a.data}.npz")
+    out = a.out or os.path.join(OUTDIR, "hmc_standalone.npz" if a.model == "standalone" else f"hmc_{a.data}.npz")
     t0 = time.time()
 
-    own = hasattr(L, "find_starts")                # the dynamics likelihood brings a faster search
+    own = hasattr(L, "find_starts")                # the standalone likelihood brings a faster search
     s, sl, cov = L.find_starts(rng, 64, LO, HI, SCALE) if own else (*find_starts(L, rng, 2 * a.chains), None)
     g = np.where(sl > sl.max() - 25)[0]
     print(f"{len(g)} of {len(s)} prior starts reached a competitive peak ({time.time()-t0:.0f}s)", flush=True)
