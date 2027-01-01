@@ -5,7 +5,9 @@
 The network predicts the principal components of the orbital phase and the two
 coprecessing-frame spins on the 230 time nodes of NRSur7dq4. ``DynamicsRefiner``
 corrects that prediction with the model's own rates, and the co-orbital modes follow
-from the model's fits. Spins are given at t = -4300 M in the frame of NRSur7dq4.
+from the model's fits. Spins are given at t = -4300 M, or, with ``omega_ref``, at a
+reference orbital frequency (dimensionless, per total mass) in the frame defined there,
+as in NRSur7dq4 and LALSimulation.
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import torch.nn as nn
 from scipy.interpolate import CubicSpline
 
 from src.dynamics.nrsur_torch import NRSur7dq4Torch, fit_variables
+from src.dynamics.reference import spins_at_start, state_at_frequency, to_reference_frame
 from src.dynamics.refine import DynamicsRefiner
 from src.dynamics.rotation import rotate_modes
 
@@ -82,12 +85,22 @@ class DynamicsSurrogate:
         quat = z[..., :4] / z[..., :4].norm(dim=-1, keepdim=True)
         return rotate_modes(h, quat, z[..., 4])
 
-    def modes(self, params, refinements=1):
-        return self.modes_from_dynamics(params, self.dynamics(params, refinements))
+    def _modes(self, params, omega_ref, dynamics):
+        params = params.to(self.model.dtype)
+        if omega_ref is None:
+            return self.modes_from_dynamics(params, dynamics(params))
+        omega_ref = torch.as_tensor(omega_ref, dtype=params.dtype, device=params.device).expand(len(params))
+        start = spins_at_start(dynamics, self.refiner, params, omega_ref)
+        y = dynamics(start)
+        return self.modes_from_dynamics(
+            start, to_reference_frame(y, state_at_frequency(self.refiner, start[:, 0], y, omega_ref)))
 
-    def reference_modes(self, params):
+    def modes(self, params, refinements=1, omega_ref=None):
+        return self._modes(params, omega_ref, lambda p: self.dynamics(p, refinements))
+
+    def reference_modes(self, params, omega_ref=None):
         """Modes of NRSur7dq4 itself, by stepping its equations."""
-        return self.modes_from_dynamics(params, self.model.dynamics(params.to(self.model.dtype)))
+        return self._modes(params, omega_ref, self.model.dynamics)
 
 
 def resample(t_in, modes, t_out):
