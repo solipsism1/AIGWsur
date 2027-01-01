@@ -41,11 +41,11 @@ $13$-dimensional Fisher matrix and gradient-based (HMC/NUTS) parameter estimatio
 In a controlled comparison, accuracy improves each time known kinematics is removed from the
 target: first the precession of the orbital plane, then the orbital phase. Time is a
 better variable than frequency. The best target is the binary's dynamics, the
-orbital phase and the two spins, from which the fits of \NRSur{} give the modes.
-The second surrogate predicts these dynamics with a chain of $12$ small networks, each of which
-advances the binary over a short time. Its
-median sky-averaged mismatch is $3.6\times10^{-6}$ at $60\,M_\odot$, and the median and the $99$th percentile are
-$15$ to $22$ times lower than those reported in concurrent work at every mass tested.
+orbital phase and the two spins, from which the modes at each moment follow.
+The second surrogate is built on this result. A chain of $24$ small networks advances the phase and spins,
+each over a short time, and a second set of small networks gives the modes from the spins at each time. It uses no part of \NRSur{} at run time. Its
+median sky-averaged mismatch is $8.3\times10^{-7}$ at $60\,M_\odot$, and the median and the $99$th percentile are
+about $60$ to $95$ times lower than those reported in concurrent work at every mass tested.
 \end{abstract}
 
 \maketitle
@@ -130,7 +130,8 @@ runs on commodity GPUs, and is released publicly
 with a simple Python interface.
 
 The second surrogate (Sec.~\ref{sec:dynamics}) predicts the orbital phase and the spins
-instead of the emitted modes, and advances them through a chain of short time segments.
+with a chain of networks that each cover a short time, and then the modes from the spins at each time.
+Like the first, it is differentiable and needs no part of \NRSur{} at run time.
 It is far more accurate, and we compare it
 with the accuracy reported in the concurrent work of Ref.~\cite{Puerrer:2026}
 (see the Note added) on the same test.
@@ -529,7 +530,7 @@ phase and the quaternion; and the \emph{dynamics} alone, meaning the orbital pha
 $\phi(t)$ and the two spins $\boldsymbol{\chi}_{1,2}(t)$. In the last case the
 modes and the frame are computed from the predicted dynamics with the polynomial
 fits that define \NRSur{}, so this description uses more prior knowledge
-than the others.
+than the others. Section~\ref{sec:flowmap} replaces these fits by networks.
 
 \begin{table}[t]
 \centering
@@ -629,7 +630,7 @@ of the answer. The first row repeats the setup of the dynamics row
 of Table~\ref{tab:representation}, and the medians of these four trainings, $1.9$ to $3.2\times10^{-4}$, show that
 differences well below a factor of $2$ are not significant here.
 
-\subsection{The flow-map network}
+\subsection{The standalone network}
 \label{sec:flowmap}
 
 \NRSur{} computes a waveform in two stages. It first integrates ordinary differential
@@ -641,22 +642,40 @@ batched and differentiable form. The result agrees with the reference
 implementation to a relative accuracy of $4\times10^{-13}$, and it makes training
 data cheap: about $2000$ solutions per second on four CPU cores.
 
-Our second surrogate replaces the first stage by a learned flow map: a chain of $12$ networks, one
-for each segment of the time range. The segments are about $1000M$ long in the early
-inspiral and about $20M$ long after merger. The input of each network is the state at the start of its segment
+Our second surrogate replaces both stages by networks, so \NRSur{} is needed only to train it.
+
+\paragraph{Motion networks.}
+A chain of $24$ networks replaces the integration, one
+for each segment of the time range. The segments are about $500M$ long in the early
+inspiral and about $10M$ long after merger. The input of each network is the state at the start of its segment
 and the output is the phase, the spins and the rotation of the coprecessing frame at each of its nodes,
 all relative to that start. Because the state is given in the co-orbital frame, the
 orbital phase and the orientation of the frame drop out of the input. Over a short segment the map is close to a low-order polynomial,
-so each network consists of a cubic polynomial, fitted by least squares, plus a
-multilayer perceptron ($3$ hidden layers of width $256$) for the remainder. The $12$ networks
-together have $2.5\times10^6$ parameters, in addition to $2.7\times10^5$ polynomial coefficients. The rate equations of \NRSur{} are not used at run time. The second stage,
-which turns the dynamics into modes, still uses the fits of \NRSur{}.
+so each network consists of a polynomial of fourth order, fitted by least squares, plus a
+multilayer perceptron ($3$ hidden layers of width $256$) for the remainder. In short trainings
+fourth order did better than second, third or fifth, and $48$ or $96$ segments did not improve on $24$.
+The $24$ networks together have $4.1\times10^6$ parameters, in addition to $7.6\times10^5$ polynomial coefficients.
 
-We trained on $4.9\times10^5$ solutions, half of them with isotropic spin directions and half
-following the distribution of the benchmark test. The segments were first trained
-in parallel on exact start states, and the whole chain was then trained end to end, so that each
-network learns to accept the small errors of the previous one. The training took $30$ minutes on a
-four-core CPU.
+\paragraph{Mode networks.}
+In \NRSur{} the co-orbital modes at a given time depend only on the mass ratio and on the spins at that
+time, in the co-orbital frame. We keep this structure. The real and imaginary parts of the modes are sampled at the time nodes of
+\NRSur{}, $248$ values at $202$ different times, and a fixed linear interpolation, which we obtained from
+waveforms by least squares, turns them into time series. For each of the
+$202$ times there is one small network ($3$ hidden layers of width $64$, plus a fitted quadratic polynomial) whose input is $q$ and the
+spins at that time. Together they have $1.8\times10^6$ parameters. Given the exact dynamics, they reproduce
+the modes with a relative error of $1.3\times10^{-4}$ in the median and $4.5\times10^{-4}$ at the $99$th percentile.
+The locality matters: networks that predicted the modes of a whole segment from the state at its start
+did not get below a relative error of $4\times10^{-3}$.
+
+Finally, the predicted phase and frame rotate the modes to the inertial frame. The whole surrogate is one file of
+$\SI{34}{MB}$.
+
+\paragraph{Training.}
+Half of the training binaries have isotropic spin directions and half
+follow the distribution of the benchmark test. The segments of the motion were first trained
+in parallel on exact start states, with $2.5\times10^5$ solutions, and the whole chain was then trained end to end, so that each
+network learns to accept the small errors of the previous one. The mode networks were trained separately on $1.2\times10^5$
+binaries. The training took about one hour in total on a four-core CPU.
 
 \subsection{Accuracy}
 \label{sec:dynaccuracy}
@@ -680,13 +699,9 @@ Ref.~\cite{Puerrer:2026} & median & $8.0\times10^{-5}$ & $1.3\times10^{-4}$ & $1
  & 95\% & $3.2\times10^{-4}$ & $5.3\times10^{-4}$ & $7.3\times10^{-4}$ \\
  & 99\% & $6.2\times10^{-4}$ & $1.1\times10^{-3}$ & $1.6\times10^{-3}$ \\
 \addlinespace
-Flow map & median & $3.6\times10^{-6}$ & $6.6\times10^{-6}$ & $1.1\times10^{-5}$ \\
- & 95\% & $1.4\times10^{-5}$ & $2.6\times10^{-5}$ & $4.3\times10^{-5}$ \\
- & 99\% & $2.8\times10^{-5}$ & $5.0\times10^{-5}$ & $7.9\times10^{-5}$ \\
-\addlinespace
-\quad 1 refinement & median & $1.3\times10^{-9}$ & $3.2\times10^{-9}$ & $7.5\times10^{-9}$ \\
- & 95\% & $1.8\times10^{-8}$ & $4.2\times10^{-8}$ & $1.1\times10^{-7}$ \\
- & 99\% & $6.0\times10^{-8}$ & $1.6\times10^{-7}$ & $4.1\times10^{-7}$ \\
+Standalone & median & $8.3\times10^{-7}$ & $1.6\times10^{-6}$ & $2.8\times10^{-6}$ \\
+ & 95\% & $3.7\times10^{-6}$ & $7.1\times10^{-6}$ & $1.2\times10^{-5}$ \\
+ & 99\% & $6.6\times10^{-6}$ & $1.4\times10^{-5}$ & $2.7\times10^{-5}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -702,27 +717,29 @@ Flow map & median & $3.6\times10^{-6}$ & $6.6\times10^{-6}$ & $1.1\times10^{-5}$
 
 Table~\ref{tab:benchmark} and Fig.~\ref{fig:benchmark} give the result for
 $1000$ binaries drawn independently of the training set. The median mismatch of the
-flow-map network is $3.6\times10^{-6}$ at $60\,M_\odot$ and $1.1\times10^{-5}$ at $300\,M_\odot$. This is
-about $20$ times lower than in Ref.~\cite{Puerrer:2026}, and the $95$th and $99$th percentiles are lower by similar
-factors. The largest mismatch among the $1000$ binaries is $6.3\times10^{-5}$ at $60\,M_\odot$ and
-$2.4\times10^{-4}$ at $300\,M_\odot$. The accuracy is nearly uniform in mass ratio: the
-median at $60\,M_\odot$ stays between $2.6\times10^{-6}$ and $5.2\times10^{-6}$ in all four ranges of Table~\ref{tab:matches}.
+standalone network is $8.3\times10^{-7}$ at $60\,M_\odot$ and $2.8\times10^{-6}$ at $300\,M_\odot$. This is
+$60$ to $95$ times lower than in Ref.~\cite{Puerrer:2026}, and the $95$th and $99$th percentiles are lower by similar
+factors. The largest mismatch among the $1000$ binaries is $1.9\times10^{-5}$ at $60\,M_\odot$ and
+$9.2\times10^{-5}$ at $300\,M_\odot$, so every one of them lies below the median of Ref.~\cite{Puerrer:2026} at the same mass.
+The accuracy is nearly uniform in mass ratio: the
+median at $60\,M_\odot$ stays between $5.9\times10^{-7}$ and $1.3\times10^{-6}$ in all four ranges of Table~\ref{tab:matches}.
+We used the first $96$ of these binaries to choose between versions of the motion networks; a second set of $1000$ binaries, used only once,
+gives medians of $8.7\times10^{-7}$, $1.6\times10^{-6}$ and $2.9\times10^{-6}$ at the three masses.
 
-One difference from Ref.~\cite{Puerrer:2026} should be kept in mind: their networks also replace
-the fits for the co-orbital modes, which we evaluate exactly. In their error budget the
-orbital frequency and the frame quaternion account for over $90\%$ of the mismatch, so the modes
-can explain only a small part of the gap. Table~\ref{tab:dynform} suggests that most of it comes
-from the short segments combined with the cubic part, and from predicting the phase directly.
+The remaining error comes almost entirely from the motion. With the exact mode fits of \NRSur{} in place of the mode networks, the medians are only $5\%$ to $7\%$ lower.
+This agrees with the error budget of Ref.~\cite{Puerrer:2026}, where the
+orbital frequency and the frame quaternion account for over $90\%$ of the mismatch. Table~\ref{tab:dynform} suggests that most of the
+gain over that work comes from the short segments combined with the polynomial part, and from predicting the phase directly.
 
 All these numbers measure the distance to \NRSur{}. The mismatch of
 \NRSur{} with numerical relativity reaches several times $10^{-3}$ at the $95$th
 percentile~\cite{Varma:2019csw}, so the error of the underlying
-model dominates.
+model dominates, and a more accurate network would not give more accurate physics.
 
 \subsection{Optional refinement}
 \label{sec:refinement}
 
-Because the equations of the dynamics are known, a prediction can also be checked and corrected. Let
+When the fits of \NRSur{} are at hand, a predicted motion can also be checked and corrected. Let
 $u_n$ be the predicted state at node $n$ and $F_n$ one step of the
 \NRSur{} integrator. We evaluate all residuals $r_n=F_n(u)-u_{n+1}$ and their
 Jacobians $M_n$ in one batch, and solve the linear recursion
@@ -734,34 +751,29 @@ for the correction $u_n\to u_n+\delta_n$. The recursion is a product of
 matrices, so it takes $\lceil\log_2 229\rceil=8$ parallel steps instead of $229$
 sequential ones. This is a quasi-Newton iteration of the
 parallel-in-time type~\cite{Lim:2024}, whose fixed point is the \NRSur{} solution
-itself. One such step after the flow-map network lowers the median mismatch at $60\,M_\odot$ to
-$1.3\times10^{-9}$ (Table~\ref{tab:benchmark}). The result is then a hybrid of a learned first guess and known
-equations, and it costs more time, so we regard it as a check and as an option for loud signals.
+itself. One such step after the motion networks, with the exact mode fits, lowers the median mismatch at $60\,M_\odot$ to $4\times10^{-10}$.
+The result then depends on the equations of \NRSur{} again and costs more time, so we use it only as a check.
 
 \subsection{Cost, derivatives and scope}
 \label{sec:dyncost}
 
-On a four-core CPU the flow-map network predicts the dynamics of one binary in about
-$\SI{10}{ms}$, against about $\SI{110}{ms}$ for our step-by-step integration, and in batches of $64$ in
-$\SI{0.4}{ms}$ per waveform against $\SI{3}{ms}$. Most of the remaining time goes into the modes.
-A complete waveform takes about $\SI{36}{ms}$ ($\SI{137}{ms}$ with step-by-step integration, $\SI{67}{ms}$ with one
-refinement), or $\SI{6}{ms}$ ($\SI{9}{ms}$ and $\SI{24}{ms}$) in batches of $64$. The standard
+On a four-core CPU a complete waveform takes $\SI{17}{ms}$, or $\SI{3.1}{ms}$ in batches of $64$. Our own implementation of
+\NRSur{}, with step-by-step integration, takes $\SI{78}{ms}$ and $\SI{4.8}{ms}$ on the same machine. The standard
 implementation needs only ${\sim}\SI{12}{ms}$ for one waveform on a single core
 (Table~\ref{tab:speed}), so on a CPU the new surrogate offers accuracy and derivatives but no gain in
 speed. We have not measured its speed on a GPU.
 
 Derivatives follow from automatic differentiation in forward or reverse mode. We
 compared $\partial h_{\ell m}/\partial\lambda$ with central finite differences of the
-exact solution for all seven parameters and $12$ binaries. For the network alone the median relative
-difference is between $0.2\%$ and $3\%$, depending on the parameter, and the largest is $10\%$, for the spin of the lighter black hole.
-One refinement lowers the medians below $7\times10^{-4}$ and the largest difference to $4\times10^{-3}$.
+exact solution for all seven parameters and $12$ binaries. The median relative
+difference is between $0.1\%$ and $1\%$, depending on the parameter, and the largest is $8\%$, for the spin of the lighter black hole.
 
 Spins are set at the start of the \NRSur{} time grid, $t=-4300M$, or at a
 reference frequency $\omega_0$. In the second case the equivalent start spins are found
-by Newton iteration, which also supplies the derivative with respect to $\omega_0$. For $17$ binaries with reference frequencies from
-the set used for training, this conversion, applied to our implementation of \NRSur{}, agrees with the
-reference implementation to a mismatch of $2\times10^{-5}$ or better. The conversion uses the frequency and
-precession rates of the \NRSur{} fits at the reference point, and it adds several evaluations of the dynamics per waveform. The Fisher matrix
+by Newton iteration, which also supplies the derivative with respect to $\omega_0$. The orbital frequency that this needs comes from a third set of
+$165$ small networks, one for each time node of the inspiral. For $24$ binaries with reference frequencies from
+the set used for training the direct-mode network, the waveforms obtained this way agree with \NRSur{} to a mismatch of $10^{-5}$ or better at $60\,M_\odot$.
+The conversion adds several evaluations of the motion networks per waveform. The Fisher matrix
 of Sec.~\ref{sec:diff} and the speeds of Table~\ref{tab:speed} were obtained with the direct-mode network and
 have not been repeated with the new surrogate.
 The parameter recovery of Appendix~\ref{app:pe} compares the direct-mode and flow-map networks.
@@ -864,10 +876,10 @@ On the stricter sky-averaged test of Ref.~\cite{Puerrer:2026}, this network is a
 $400$ times less accurate than that work. A comparison at equal training
 cost shows why: a network learns the signal far more easily once the precession
 and the orbital phase have been removed, and most easily as the orbital phase and spins
-themselves, in the time domain and over short time segments. Our second surrogate uses this description, together with the mode fits
-of \NRSur{}. Its median mismatch with \NRSur{} is $3.6\times10^{-6}$ at $60\,M_\odot$, and it is more accurate than
-Ref.~\cite{Puerrer:2026} by a factor of $15$ or more at every quantile and mass we
-tested, after $30$ minutes of training on a four-core CPU. At this level the error of the
+themselves, in the time domain and over short time segments. Our second surrogate uses this description for the motion, and obtains the modes at
+each time from the spins at that time. It uses no part of \NRSur{} at run time. Its median mismatch with \NRSur{} is $8.3\times10^{-7}$ at $60\,M_\odot$, and it is more accurate than
+Ref.~\cite{Puerrer:2026} by a factor of about $60$ or more at every quantile and mass we
+tested, after about one hour of training on a four-core CPU. At this level the error of the
 surrogate is negligible next to that of \NRSur{} itself, which makes the second surrogate
 suitable for PE~\cite{Skilling:2006,Veitch:2015,Ashton:2019,Speagle:2020}
 when accuracy matters. It is not faster than \NRSur{} on a CPU; in the single
