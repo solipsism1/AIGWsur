@@ -258,13 +258,13 @@ python scripts/pe_demo/run_hmc_chains.py --data true        # direct-mode networ
 python scripts/pe_demo/check_hmc.py --data true             # independent check, best-fit log-likelihoods
 
 NRSUR=path/to/NRSur7dq4_v1.0.h5                             # Zenodo record 14999310
-python scripts/pe_demo/run_hmc_chains.py --model dynamics --nrsur $NRSUR --warmup 90 --samples 160
-python scripts/pe_demo/check_dynamics_pe.py --nrsur $NRSUR --is-draws 8000   # exact-template posterior and checks
+python scripts/pe_demo/run_hmc_chains.py --model dynamics --nrsur $NRSUR --warmup 105 --samples 160
+python scripts/pe_demo/check_dynamics_pe.py --nrsur $NRSUR   # exact-template posterior and checks
 python scripts/pe_demo/plot_corner.py                       # → paper/pe_corner.png
 ```
 
 The `run_hmc_chains.py` runs take 30 to 45 minutes each on a 4-core CPU, and
-`check_dynamics_pe.py` about 10. `--data surrogate` injects the direct-mode network's own
+`check_dynamics_pe.py` about 15. `--data surrogate` injects the direct-mode network's own
 waveform instead (a weaker control than the exact template). `spin_table.npz` stores the
 conversion of the sampled spins to the start of the model's time grid; `spin_table.py`
 rebuilds it in about two minutes.

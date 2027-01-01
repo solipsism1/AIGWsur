@@ -38,9 +38,9 @@ def main():
     keys, direct, w_direct, truth = load("true")
     _, dyn, w_dyn, truth_dyn = load("dynamics")
     exact, w_exact = load_exact()
-    runs = [("direct-mode network", direct, w_direct, "#E69F00", "-", truth),
-            ("NRSur7dq4 (exact template)", exact, w_exact, "0.35", "-", truth_dyn),
-            ("flow-map network", dyn, w_dyn, "#0072B2", "--", truth_dyn)]
+    runs = [("direct-mode network", direct, w_direct, "#E69F00", ("-", 1.4), truth),
+            ("NRSur7dq4 (exact template)", exact, w_exact, "0.72", ("-", 4.5), truth_dyn),
+            ("flow-map network", dyn, w_dyn, "#0072B2", ("--", 1.4), truth_dyn)]
     for name, s, w, _, _, t in runs:
         print(f"\n{name}, {len(s)} draws\n{'param':>7} {'truth':>9} {'mean':>9} {'std':>9} {'bias/sig':>9}")
         for i, k in enumerate(keys):
@@ -50,17 +50,17 @@ def main():
     idx = [keys.index(k) for k in FOCUS]; n = len(idx); fig = None
     pool = np.concatenate([s for _, s, *_ in runs])[:, idx]
     rng = [(pool[:, j].min(), pool[:, j].max()) for j in range(n)]
-    for name, s, w, color, ls, _ in runs:
+    for name, s, w, color, (ls, lw), _ in runs:
         fig = corner.corner(s[:, idx], weights=w, fig=fig, color=color, labels=[LABELS[k] for k in FOCUS],
                             range=rng, bins=40, smooth=1.0, levels=(0.5, 0.9), plot_datapoints=False,
                             plot_density=False, no_fill_contours=True, label_kwargs={"fontsize": 13},
-                            contour_kwargs={"linestyles": ls, "linewidths": 1.4},
-                            hist_kwargs={"linestyle": ls, "linewidth": 1.4})
+                            contour_kwargs={"linestyles": ls, "linewidths": lw},
+                            hist_kwargs={"linestyle": ls, "linewidth": lw})
     corner.overplot_lines(fig, truth[idx], color="#D55E00", lw=0.9)
     for j, i in enumerate(idx):                 # fit every histogram on the diagonal
         top = max(np.histogram(s[:, i], bins=40, range=rng[j], weights=w)[0].max() for _, s, w, *_ in runs)
         fig.axes[j * n + j].set_ylim(0, 1.08 * top)
-    handles = [Line2D([], [], color=c, ls=ls, label=name) for name, _, _, c, ls, _ in runs]
+    handles = [Line2D([], [], color=c, ls=ls, lw=lw, label=name) for name, _, _, c, (ls, lw), _ in runs]
     fig.legend(handles=handles + [Line2D([], [], color="#D55E00", lw=0.9, label="injected value")],
                loc="upper right", bbox_to_anchor=(0.97, 0.97), fontsize=13, frameon=False)
     fig.savefig(FIGURE, dpi=150, bbox_inches="tight")

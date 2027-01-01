@@ -473,9 +473,9 @@ injected values, and that of the effective spin $\chi_{\rm eff}$ within
 $0.3\sigma$; the spins are offset by $0.4\sigma$ even when \NRSur{} itself is the
 template, so most of this is a property of the posterior's shape. The clearest effect of
 this network's waveform error is on a second, reflected-inclination peak, to which it
-assigns $37\%$ of the posterior instead of $0.9\%$. The surrogate of
-Sec.~\ref{sec:dynamics} removes this error: even without refinement, its posterior means agree
-with those of \NRSur{} to $0.03\sigma$. This establishes that the surrogates'
+assigns $37\%$ of the posterior instead of $1.3\%$. The surrogate of
+Sec.~\ref{sec:dynamics} removes this error: its posterior means agree
+with those of \NRSur{} to $0.01\sigma$. This establishes that the surrogates'
 gradients drive a sampler end-to-end and provides a first check of how waveform error
 propagates to parameter recovery. A full injection campaign
 over noise realizations and the complete precessing parameter space ---
@@ -764,6 +764,7 @@ reference implementation to a mismatch of $2\times10^{-5}$ or better. The conver
 precession rates of the \NRSur{} fits at the reference point, and it adds several evaluations of the dynamics per waveform. The Fisher matrix
 of Sec.~\ref{sec:diff} and the speeds of Table~\ref{tab:speed} were obtained with the direct-mode network and
 have not been repeated with the new surrogate.
+The parameter recovery of Appendix~\ref{app:pe} compares the direct-mode and flow-map networks.
 
 % ------------------------------------------------------------------
 \section{Discussion}
@@ -920,8 +921,7 @@ controlled injection study. We inject the
 $q=2$, $\boldsymbol{\chi}_1=(0.10,0.05,0.30)$,
 $\boldsymbol{\chi}_2=(-0.10,0.05,-0.20)$, total mass $50\,M_\odot$ and inclination
 $\iota=0.9$, and recover it with three templates: the direct-mode network of
-Sec.~\ref{sec:method}, the dynamics network of Sec.~\ref{sec:dynamics} without
-refinement, and \NRSur{} itself. The injection is performed in
+Sec.~\ref{sec:method}, the flow-map network of Sec.~\ref{sec:flowmap}, and \NRSur{} itself. The injection is performed in
 zero noise (an ``Asimov'' injection), so that posterior offsets from the
 injected values contain no noise fluctuation. A posterior
 mean can still differ from the injected value when the template is exact, because
@@ -954,11 +954,11 @@ reflected inclination ($\iota>\pi/2$) and a narrow curved degeneracy among
 $(q,\chi_{1z},\chi_{2z})$. The results below therefore use $48$ HMC chains driven
 by the same gradients, started from optimized prior draws that make no use of the
 injected values. We treat $\iota$ and $\varphi$ as angles, with no artificial
-boundaries, and add proposals that move between the peaks. The split $\hat R$ is at most
+boundaries, and add proposals that move between the peaks. For the flow-map network, the warm-up
+temporarily gives both peaks equal weight, so that the proposals are tuned on both. The split $\hat R$ is at most
 $1.03$ and every parameter has at least $1700$ effective draws for both networks. The
-posterior for \NRSur{} is obtained by reweighting $4000$ draws of the
-dynamics-network chains with the exact likelihood, which retains $91\%$ of them
-as effective draws. Importance sampling, which does
+posterior for \NRSur{} is obtained by reweighting the draws of the flow-map chains with
+the exact likelihood, which keeps more than $99\%$ of them as effective draws. Importance sampling, which does
 not rely on chain mixing, reproduces every offset in Table~\ref{tab:pe} to
 within $0.15\sigma$.
 
@@ -974,19 +974,19 @@ $\chi_{\rm eff}=(q\chi_{1z}+\chi_{2z})/(1+q)$.}
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lrrrrrr@{}}
 \toprule
- & \multicolumn{2}{c}{Direct-mode} & \multicolumn{2}{c}{Dynamics,} & \multicolumn{2}{c}{\NRSur{}} \\
- & \multicolumn{2}{c}{network} & \multicolumn{2}{c}{no refinement} & \multicolumn{2}{c}{(exact)} \\
+ & \multicolumn{2}{c}{Direct-mode} & \multicolumn{2}{c}{Flow-map} & \multicolumn{2}{c}{\NRSur{}} \\
+ & \multicolumn{2}{c}{network} & \multicolumn{2}{c}{network} & \multicolumn{2}{c}{(exact)} \\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-7}
 Parameter & Offset & $/\sigma$ & Offset & $/\sigma$ & Offset & $/\sigma$ \\
 \midrule
-$q$              & $+0.03$ & $+0.2$ & $0.00$ & $0.0$ & $0.00$ & $0.0$ \\
-$\chi_{1z}$      & $-0.09$ & $-0.6$ & $-0.06$ & $-0.4$ & $-0.07$ & $-0.4$ \\
-$\chi_{2z}$      & $+0.20$ & $+0.5$ & $+0.16$ & $+0.4$ & $+0.17$ & $+0.4$ \\
+$q$              & $+0.03$ & $+0.2$ & $-0.01$ & $-0.1$ & $-0.01$ & $-0.1$ \\
+$\chi_{1z}$      & $-0.09$ & $-0.6$ & $-0.07$ & $-0.4$ & $-0.07$ & $-0.4$ \\
+$\chi_{2z}$      & $+0.20$ & $+0.5$ & $+0.17$ & $+0.4$ & $+0.17$ & $+0.4$ \\
 $\chi_{\rm eff}$ & $+0.01$ & $+0.2$ & $+0.01$ & $+0.3$ & $+0.01$ & $+0.3$ \\
-$\iota$ [rad]    & $+0.51$ & $+0.6$ & $-0.02$ & $-0.1$ & $-0.01$ & $0.0$ \\
+$\iota$ [rad]    & $+0.51$ & $+0.6$ & $-0.01$ & $0.0$ & $0.00$ & $0.0$ \\
 $\ln d_L$        & $+0.07$ & $+0.3$ & $0.00$ & $0.0$ & $0.00$ & $0.0$ \\
 \midrule
-$P(\iota>\pi/2)$ & \multicolumn{2}{c}{$0.37$} & \multicolumn{2}{c}{$0.009$} & \multicolumn{2}{c}{$0.009$} \\
+$P(\iota>\pi/2)$ & \multicolumn{2}{c}{$0.37$} & \multicolumn{2}{c}{$0.013$} & \multicolumn{2}{c}{$0.013$} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -996,11 +996,11 @@ $P(\iota>\pi/2)$ & \multicolumn{2}{c}{$0.37$} & \multicolumn{2}{c}{$0.009$} & \m
   \includegraphics[width=\columnwidth]{pe_corner.png}
   \caption{Marginal posteriors for one zero-noise \NRSur{} injection at
            single-detector SNR $25$ (contours enclose $50\%$ and $90\%$).
-           Orange: direct-mode network. Blue, dashed: dynamics network without refinement.
-           Gray: \NRSur{} itself, the exact template. Red lines mark the
-           injected values. The blue and gray curves nearly coincide; the direct-mode
+           Orange: direct-mode network. Blue, dashed: flow-map network.
+           Gray band: \NRSur{} itself, the exact template, from the same draws reweighted. Red lines mark the
+           injected values. The blue and gray curves coincide; the direct-mode
            network broadens the mass ratio and puts $37\%$ of the posterior at the
-           reflected inclination $\iota>\pi/2$, where the exact template puts $0.9\%$. The
+           reflected inclination $\iota>\pi/2$, where the exact template puts $1.3\%$. The
            coalescence time and reference phase (nuisance parameters) are
            marginalized and not shown.}
   \label{fig:pe_corner}
@@ -1014,18 +1014,16 @@ this SNR. The width of the $\chi_{2z}$ posterior ($0.42$) is close to that of it
 ($0.46$). The well-measured combination $\chi_{\rm eff}$ has a width of $0.04$ and is
 recovered within $0.3\sigma$ by all three templates.
 
-The dynamics network, even without refinement, gives the same posterior as
-\NRSur{} for practical purposes: replacing it by the exact template moves the mean of every
-parameter in Table~\ref{tab:pe} by at most $0.03\sigma$. Its log-likelihood differs from the exact one by
-$0.3$ (rms) over the posterior. With two refinements the largest difference is
-$6\times10^{-3}$, and the two posteriors cannot be told apart. As in
-Sec.~\ref{sec:dynaccuracy}, only the unrefined result measures what the network has
-learned, and its modes still come from the fits of \NRSur{}.
+The flow-map network gives the same posterior as \NRSur{} for practical purposes:
+replacing it by the exact template moves the mean of every parameter in
+Table~\ref{tab:pe} by at most $0.01\sigma$, and the two log-likelihoods differ by
+$0.03$ (rms) over the posterior. The network uses no equations of \NRSur{} at run time, but
+its modes are computed with the fits of \NRSur{}, so only the dynamics carry network error.
 
 The direct-mode network recovers the intrinsic parameters within $0.7\sigma$, but
 its waveform error is visible in three places. It broadens the mass-ratio posterior,
 from a width of $0.09$ to $0.14$. It gives the reflected-inclination peak $37\%$ of the
-posterior instead of $0.9\%$: the two peaks are told apart mainly by the subdominant modes,
+posterior instead of $1.3\%$: the two peaks are told apart mainly by the subdominant modes,
 which this network reproduces least accurately (Sec.~\ref{sec:discussion}). And
 within the injected hemisphere it shifts the azimuthal phase $\varphi$ by about
 $-0.8$~rad, which the other two templates do not. A control in
@@ -1040,9 +1038,8 @@ direct-mode waveform has $\ln\mathcal{L}=-3.4$ at SNR $25$, where an exact templ
 would reach zero, and it exceeds the best fit with $(q,\chi_{1z},\chi_{2z},\iota)$
 held at the injected values by $1.2$. At SNR $75$ this difference grows to
 $10.4$, so its error would significantly bias the recovery of a signal that loud.
-For the dynamics network the best fit exceeds the injected values by $0.04$ without
-refinement and by less than $10^{-4}$ with two refinements; at SNR $75$ these differences are
-$0.3$ and less than $10^{-3}$.
+For the flow-map network the best fit exceeds the injected values by $0.001$,
+or $0.01$ at SNR $75$.
 
 We emphasize that this is a single zero-noise injection in a reduced parameter
 set, intended to establish that gradient-based inference runs end to end on the

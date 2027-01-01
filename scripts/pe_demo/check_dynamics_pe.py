@@ -53,8 +53,8 @@ def summary(x, w, truth):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--nrsur", required=True)
-    ap.add_argument("--draws", type=int, default=4000, help="chain draws to reweight")
-    ap.add_argument("--is-draws", type=int, default=16000)
+    ap.add_argument("--draws", type=int, default=0, help="chain draws to reweight (0: all)")
+    ap.add_argument("--is-draws", type=int, default=8000)
     ap.add_argument("--starts", type=int, default=40, help="prior starts of the best-fit search")
     ap.add_argument("--inp", default=os.path.join(OUTDIR, "hmc_dynamics.npz"))
     ap.add_argument("--out", default=os.path.join(OUTDIR, "dynamics_pe.npz"))
@@ -71,7 +71,7 @@ def main():
             print(f"{'':>9}" + "".join(f"{b:9.2f}" for b in o[:-1] / sd[:-1]) + "              /sigma", flush=True)
             save[f"{title.split()[0]}_{k}_offset"], save[f"{title.split()[0]}_{k}_sd"] = o, sd
 
-    x = X[rng.choice(len(X), min(a.draws, len(X)), replace=False)]
+    x = X[rng.choice(len(X), a.draws, replace=False)] if a.draws else X
     tabulated = batched(L, x, 0); start = start_spins(L, x)      # the chains used the table
     ll = {k: batched(L, x, v, start) for k, v in LEVELS.items()}
     table("chains, reweighted", x, {"as run": 0 * tabulated, **{k: v - tabulated for k, v in ll.items()}})
@@ -93,7 +93,7 @@ def main():
             j = np.where(hemi(b) == h)[0]
             if len(j): j = j[l[j].argmax()]; print(f"{k:>9} best fit, {n}: {l[j]:.4f} at {b[j].round(4).tolist()}")
         print(f"{k:>9} at the injected values: {L.value(T[None], v)[0]:.5f}", flush=True)
-    np.savez_compressed(a.out, **save)
+    np.savez_compressed(a.out, **{k: v.astype(np.float32) if v.dtype == float else v for k, v in save.items()})
 
 
 if __name__ == "__main__":
