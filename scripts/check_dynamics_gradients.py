@@ -1,6 +1,6 @@
 """Compare automatic derivatives of the refined modes with finite differences of NRSur7dq4.
 
-    python scripts/check_dynamics_gradients.py --model runs/dynamics_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
+    python scripts/check_dynamics_gradients.py --model runs/flow_map_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
 
 For every intrinsic parameter it prints the relative difference between d h_lm / d parameter
 from forward-mode differentiation of the surrogate and a central difference of NRSur7dq4

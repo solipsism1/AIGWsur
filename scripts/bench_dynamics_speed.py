@@ -1,6 +1,6 @@
 """Time per waveform for the stages of the dynamics surrogate, and for exact stepping.
 
-    python scripts/bench_dynamics_speed.py --model runs/dynamics_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
+    python scripts/bench_dynamics_speed.py --model runs/flow_map_v1/model.pt --nrsur NRSur7dq4_v1.0.h5
 """
 import argparse
 import os
@@ -43,5 +43,6 @@ for n in a.batches:
         row = {"exact stepping": lambda: sur.model.dynamics(p), "network": lambda: sur.predict_dynamics(p),
                "one refinement": lambda: sur.refiner.refine(p, u, 1), "frame": lambda: sur.refiner.frame(p, u, 3),
                "modes": lambda: sur.modes_from_dynamics(p, y),
-               "total exact": lambda: sur.reference_modes(p), "total 1 refinement": lambda: sur.modes(p, 1)}
+               "total exact": lambda: sur.reference_modes(p), "total network": lambda: sur.modes(p, 0),
+               "total 1 refinement": lambda: sur.modes(p, 1)}
         print(f"  batch {n:5d}  " + " | ".join(f"{k} {clock(f):.3f}" for k, f in row.items()), flush=True)
