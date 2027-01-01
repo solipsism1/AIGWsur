@@ -137,6 +137,9 @@ class StandaloneLikelihood:
         y = self.t_const(x).requires_grad_(); ll = self._ll(y, level); ll.sum().backward()
         return ll.detach().numpy(), y.grad.numpy()
 
+    def _templates(self, x, level):
+        with torch.no_grad(): return (self._template(self.t_const(x), level).numpy(),)
+
     def _starts(self, x, level):
         y = self.t_const(x[:, :3]); near = self.table(y)
         out = convert_exact(self.model, self.refiner, self.net, y, near) if level == "exact" else convert_network(self.net, y, near)
@@ -161,6 +164,12 @@ class StandaloneLikelihood:
         if v: out[ok] = v[0]
         return out
 
+    def templates(self, x):
+        """Scaled frequency-domain template of every row; zero for unusable rows."""
+        out = np.zeros((len(x), 2 * len(self.freqs))); v, ok = self._run("_templates", x, self.level)
+        if v: out[ok] = v[0]
+        return out
+
     def start_spins(self, x, level):
         """(q, chi1, chi2) at t = -4300 M by root search instead of the table, for rows inside its box."""
         v, ok = self._run("_starts", x, level); assert ok.all()
@@ -174,23 +183,17 @@ class StandaloneLikelihood:
     def best_tc(self, x, width, n=321):
         """Set tc of every row to the peak of its cross-correlation with the data."""
         tc = np.linspace(-width, width, n)[1:-1]; x = x.copy(); x[:, 5] = 0; k = len(self.freqs)
-        with torch.no_grad():
-            E = torch.exp(2j * np.pi * self.freqs * self.t_const(tc)[:, None]); D = torch.complex(self.d[:k], self.d[k:])
-            for c in np.array_split(np.arange(len(x)), len(x) // 64 + 1):
-                h = self._template(self.t_const(x[c]), self.level)
-                x[c, 5] = tc[((D.conj() * torch.complex(h[:, :k], h[:, k:]) * self.w2) @ E.T).real.argmax(1).numpy()]
+        h = self.templates(x); E = np.exp(2j * np.pi * np.outer(tc, self.freqs.numpy()))
+        d = self.d.numpy(); D = (d[:k] - 1j * d[k:]) * self.w2.numpy()
+        x[:, 5] = tc[((D * (h[:, :k] + 1j * h[:, k:])) @ E.T).real.argmax(1)]
         return x
 
     def find_starts(self, rng, n, lo, hi, scale, iterations=25):
         """Damped Gauss-Newton from prior draws, with tc from the cross-correlation with the
         data. No injected values are used. Returns points, lnL and local covariances."""
         x = self.best_tc(rng.uniform(lo, hi, (n, 7)), hi[5]); D = 7
-        sw = (4 * self.df * self.w2).sqrt(); sw = torch.cat([sw, sw])
-
-        def res(y):
-            with torch.no_grad():
-                return torch.cat([(self.d - self._template(self.t_const(c), self.level)) * sw
-                                  for c in np.array_split(y, len(y) // 64 + 1)]).numpy()
+        sw = np.tile((4 * self.df * self.w2).sqrt().numpy(), 2); d = self.d.numpy()
+        res = lambda y: (d - self.templates(y)) * sw
 
         def clip(y):
             y = y.copy(); m = [0, 1, 2, 4, 5]; eps = 1e-3 * (hi - lo)

@@ -250,7 +250,7 @@ for all 13 parameters).
 ## Parameter-estimation demo (paper Appendix A)
 
 A true NRSur7dq4 signal (`scripts/pe_demo/injection_true_modes.npz`, zero noise, SNR 25)
-recovered with three templates: the direct-mode network, the flow-map network, and
+recovered with three templates: the direct-mode network, the standalone network, and
 NRSur7dq4 itself:
 
 ```bash
@@ -258,17 +258,18 @@ python scripts/pe_demo/run_nuts.py                          # short Pyro NUTS ch
 python scripts/pe_demo/run_hmc_chains.py --data true        # direct-mode network, 48 chains
 python scripts/pe_demo/check_hmc.py --data true             # independent check, best-fit log-likelihoods
 
+python scripts/pe_demo/run_hmc_chains.py --model standalone --warmup 105 --samples 160   # no NRSur7dq4 file needed
+
 NRSUR=path/to/NRSur7dq4_v1.0.h5                             # Zenodo record 14999310
-python scripts/pe_demo/run_hmc_chains.py --model standalone --warmup 105 --samples 160
 python scripts/pe_demo/check_standalone_pe.py --nrsur $NRSUR   # exact-template posterior and checks
 python scripts/pe_demo/plot_corner.py                       # → paper/pe_corner.png
 ```
 
-The `run_hmc_chains.py` runs take 30 to 45 minutes each on a 4-core CPU, and
-`check_standalone_pe.py` about 15. `--data surrogate` injects the direct-mode network's own
+On a 4-core CPU `run_hmc_chains.py` takes 30 to 45 minutes with the direct-mode network and about 20
+with the standalone network, and `check_standalone_pe.py` about 10. `--data surrogate` injects the direct-mode network's own
 waveform instead (a weaker control than the exact template). `spin_table.npz` stores the
-conversion of the sampled spins to the start of the model's time grid; `spin_table.py`
-rebuilds it in about two minutes.
+conversion of the sampled spins to the start of the standalone network's time grid, computed with that
+network; `spin_table.py` rebuilds it in about 20 minutes on one core.
 
 ---
 

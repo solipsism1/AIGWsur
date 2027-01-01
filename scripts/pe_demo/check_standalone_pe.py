@@ -41,7 +41,7 @@ def main():
     ap.add_argument("--nrsur", required=True)
     ap.add_argument("--draws", type=int, default=0, help="chain draws to reweight (0: all)")
     ap.add_argument("--is-draws", type=int, default=8000)
-    ap.add_argument("--starts", type=int, default=40, help="prior starts of the best-fit search")
+    ap.add_argument("--starts", type=int, default=80, help="prior starts of the best-fit search")
     ap.add_argument("--inp", default=os.path.join(OUTDIR, "hmc_standalone.npz"))
     ap.add_argument("--out", default=os.path.join(OUTDIR, "standalone_pe.npz"))
     a = ap.parse_args()
@@ -77,7 +77,7 @@ def main():
         for h, n in enumerate(("iota < pi/2", "iota > pi/2")):
             j = np.where(hemi(b) == h)[0]
             if len(j): j = j[l[j].argmax()]; print(f"{k:>9} best fit, {n}: {l[j]:.4f} at {b[j].round(4).tolist()}")
-        print(f"{k:>9} at the injected values: {L.value(T[None], v)[0]:.5f}", flush=True)
+        print(f"{k:>9} at the injected values: {batched(L, T[None], v)[0]:.5f}", flush=True)
     np.savez_compressed(a.out, **{k: v.astype(np.float32) if v.dtype == float else v for k, v in save.items()})
 
 
