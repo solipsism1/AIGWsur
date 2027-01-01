@@ -44,9 +44,9 @@ better variable than frequency. The best target is the binary's dynamics, the
 orbital phase and the two spins, from which the fits of \NRSur{} give the modes.
 The second surrogate predicts these dynamics and can refine its prediction
 with the model's own rate equations, applied to all times in parallel. Without refinement its
-median sky-averaged mismatch at $60\,M_\odot$ is $2.7\times10^{-4}$, about three times that of the most accurate
-published neural surrogate of \NRSur{}. One refinement gives $7\times10^{-7}$ and two give
-$3\times10^{-9}$, and after two the $99$th percentile is below the published value at every mass tested.
+median sky-averaged mismatch at $60\,M_\odot$ is $2.7\times10^{-4}$, about three times that
+reported in concurrent work. One refinement gives $7\times10^{-7}$ and two give
+$3\times10^{-9}$, and after two the $99$th percentile is below the value reported there at every mass tested.
 \end{abstract}
 
 \maketitle
@@ -106,11 +106,11 @@ work forgoes waveform generation altogether, training neural networks to
 estimate the Bayesian posterior
 directly~\cite{George:2018,Gabbard:2019,Green:2020,Dax:2021tsq}.
 Neural surrogates for precessing-spin waveforms have recently appeared
-for effective-one-body (EOB) models~\cite{Thomas:2022,Whittall:2026} and,
-concurrently with this work, for \NRSur{} itself~\cite{Puerrer:2026}.
-A direct \textsc{JAX} implementation of \NRSur{} is also
-available~\cite{JAXNRSur:2025}. Differentiable waveforms of this kind open
-the way to gradient-based samplers and analytic sensitivity studies.
+for effective-one-body (EOB) models~\cite{Thomas:2022,Whittall:2026};
+however, no neural surrogate exists for \NRSur{} specifically~---
+the highest-fidelity precessing NR-based model~---
+and none of these surrogates is differentiable, which precludes
+gradient-based samplers and analytic sensitivity studies.
 
 In this work we construct two differentiable surrogates for \NRSur{} and use them
 to ask which description of the signal a network learns best.
@@ -133,7 +133,8 @@ with a simple Python interface.
 The second surrogate (Sec.~\ref{sec:dynamics}) predicts the orbital phase and the spins
 instead of the emitted modes, and can correct its own prediction with the rate
 equations of \NRSur{}. It is far more accurate, and we compare it
-with the accuracy reported in Ref.~\cite{Puerrer:2026} on the same test.
+with the accuracy reported in the concurrent work of Ref.~\cite{Puerrer:2026}
+(see the Note added) on the same test.
 
 % ------------------------------------------------------------------
 \section{Method}
@@ -492,8 +493,9 @@ the signal a network learns most easily, and what follows from the answer.
 \subsection{Benchmark}
 \label{sec:benchmark}
 
-P\"urrer \emph{et al.}~\cite{Puerrer:2026} recently published a neural surrogate
-of the same model, with $25$ networks trained on $5\times10^6$ samples.
+The concurrent work of P\"urrer \emph{et al.}~\cite{Puerrer:2026} (see the Note
+added) is a neural surrogate of the same model, with $25$ networks trained on
+$5\times10^6$ samples.
 We adopt their accuracy test, which is stricter than the matches of
 Table~\ref{tab:matches}. For a given total mass, the mismatch between
 \NRSur{} and the surrogate is computed with both polarizations, maximized over
@@ -737,9 +739,11 @@ Neural-network surrogates for precessing-spin EOB models have been
 presented by Thomas et al.~\cite{Thomas:2022} (SEOBNRv4PHM) and
 Whittall \& Pratten~\cite{Whittall:2026} (SEOBNRv5PHM, $q\leq10$,
 with demonstrated Bayesian PE on real events).
-For \NRSur{} itself, the closest work is that of P\"urrer
-\emph{et al.}~\cite{Puerrer:2026}, whose accuracy we use as the benchmark of
-Sec.~\ref{sec:dynamics}.
+To our knowledge, no neural surrogate has been published for
+\NRSur{} specifically~--- an NR-based model whose accuracy ceiling
+lies above that of any current EOB approximant in the precessing
+regime~\cite{Varma:2019csw}~--- nor are any of these surrogates
+differentiable with respect to the physical parameters.
 The aligned-spin neural surrogates of~\cite{Chua:2018woh,Khan:2020fso}
 also do not cover the full precessing-spin space.
 A distinct recent direction uses agentic large language models to
@@ -755,7 +759,7 @@ $\sim\!\SI{13}{ms}$ per-waveform cost is comparable to ours for a single
 waveform, though our model amortizes to $\sim\!3.5\times10^4$ per second in
 batches. These figures are not directly comparable: the two works target
 different approximants and parameter spaces, GWAgent optimizes for analytic
-interpretability, and our surrogates provide orientation-complete,
+interpretability, and our surrogate uniquely provides orientation-complete,
 both-polarization, differentiable waveforms.
 
 \paragraph{Outlook.}
@@ -796,7 +800,7 @@ $13$-parameter Fisher matrix and gradient-based sampling.
 These properties make it useful for fast, approximate studies.
 
 On the stricter sky-averaged test of Ref.~\cite{Puerrer:2026}, this network is about
-$400$ times less accurate than the published benchmark. A comparison at equal training
+$400$ times less accurate than that work. A comparison at equal training
 cost shows why: a network learns the signal far more easily once the precession
 and the orbital phase have been removed, and most easily as the orbital phase and spins
 themselves, in the time domain. Our second surrogate uses this description. With two
@@ -819,22 +823,24 @@ neural-network surrogate of \NRSur{} with a differentiable \textsc{JAX}
 waveform-to-likelihood pipeline, which overlaps with some of our results. The two
 constructions are architecturally complementary: Ref.~\cite{Puerrer:2026} mirrors
 \NRSur{}'s internal coprecessing decomposition with a bank of 25 networks
-($4.8\times10^{7}$ parameters), whereas our first surrogate models the inertial-frame radiation
-field directly with a single compact network ($5.1\times10^{6}$ parameters)
-and our second predicts the dynamics and refines them with the equations of
-\NRSur{}.
-Beyond this, the present work differs in two respects. First, our direct-mode network is
+($4.8\times10^{7}$ parameters), whereas we model the inertial-frame radiation
+field directly with a single compact network ($5.1\times10^{6}$ parameters).
+Beyond this, the present work differs in two respects. First, our surrogate is
 trained \emph{through} its own differentiable mode-to-strain projection,
 fine-tuning directly on the PSD-weighted match (Sec.~\ref{sec:training}) rather
 than on a node-level regression loss. Second, we demonstrate gradient-based
 parameter estimation end to end: the recovery of Appendix~\ref{app:pe} draws
 $\nabla_{\lambda}\log\mathcal{L}$ from reverse-mode automatic differentiation at
 every leapfrog step, whereas the inference demonstrations of
-Ref.~\cite{Puerrer:2026} employ gradient-free nested sampling. Their
-accuracy, well above that of our direct-mode network, motivated the surrogate of
-Sec.~\ref{sec:dynamics}; we view the
+Ref.~\cite{Puerrer:2026} employ gradient-free nested sampling. Conversely, their
+coprecessing-frame representation attains higher waveform fidelity, supporting
+the expectation of Sec.~\ref{sec:discussion} that factoring out precession before
+learning is the natural route to sharpening the subdominant modes; we view the
 two works as convergent evidence that fast, differentiable surrogates of \NRSur{}
 are the right infrastructure for gradient-based gravitational-wave inference.
+This comparison refers to our direct-mode network. The surrogate of
+Sec.~\ref{sec:dynamics} was added later, with the accuracy reported in
+Ref.~\cite{Puerrer:2026} as its benchmark.
 
 
 \begin{acknowledgments}
