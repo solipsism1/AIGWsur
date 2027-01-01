@@ -66,6 +66,7 @@
 !scripts/eval_dynamics.py
 !scripts/check_dynamics_gradients.py
 !scripts/compare_representations.py
+!scripts/compare_dynamics_targets.py
 !scripts/plot_benchmark.py
 !scripts/bench_dynamics_speed.py
 !scripts/eval_modes.py
