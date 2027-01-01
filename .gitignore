@@ -62,6 +62,7 @@
 !scripts/generate_mode_dataset.py
 !scripts/train_modes.py
 !scripts/train_flow_map.py
+!scripts/train_mode_net.py
 !scripts/eval_dynamics.py
 !scripts/check_dynamics_gradients.py
 !scripts/compare_representations.py
@@ -102,6 +103,7 @@
 !runs/
 /runs/*
 !runs/flow_map_v1/
+!runs/standalone_v1/
 !runs/representation_comparison/
 !runs/modes_m5_600k_ft/
 !runs/modes_m5_600k_ft/best_model.pt

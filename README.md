@@ -76,7 +76,8 @@ curl -L -o data/mode_compressor_v1.h5 \
 │   └── pe_demo/                  # NUTS parameter-estimation demo (paper Appendix A)
 ├── paper/                        # Paper source
 ├── runs/modes_m5_600k_ft/        # Trained weights + eval artifacts
-├── runs/flow_map_v1/             # Flow-map network + benchmark results
+├── runs/standalone_v1/           # Standalone network + benchmark results
+├── runs/flow_map_v1/             # Its motion networks alone, scored with NRSur7dq4's mode fits
 ├── runs/representation_comparison/  # Which description is easiest to learn (paper Tables III, IV)
 ├── data/                         # SVD compressor + PSD weights
 └── config.modes_v1.yaml          # Production config
@@ -145,11 +146,11 @@ samplers directly.
 
 ## Dynamics surrogate (higher accuracy)
 
-`src/dynamics/` holds a second surrogate of NRSur7dq4, the flow-map network. A chain of 12
-small networks advances the binary's orbital phase, spins and frame through 12 consecutive
-time segments, and the modes follow from NRSur7dq4's own mode fits. It therefore needs the
-NRSur7dq4 data file at run time. It does not use the model's rate equations, unless you ask for
-`refinements`, which correct the prediction with them, all time nodes at once.
+`src/dynamics/standalone.py` is a second, much more accurate surrogate of NRSur7dq4, made of
+networks only. A chain of 12 small networks advances the binary's orbital phase, spins and
+frame through 12 consecutive time segments; 202 very small networks turn the spins at 202 times into the
+waveform modes of the co-orbital frame; the rest is a rotation. One 24 MB file holds all weights,
+NRSur7dq4's data file and equations are not used at run time, and every step is differentiable.
 
 Sky-averaged mismatch against NRSur7dq4 on the test of
 [arXiv:2607.24960](https://arxiv.org/abs/2607.24960) (1,000 new binaries; 120 for the first row):
@@ -158,33 +159,35 @@ Sky-averaged mismatch against NRSur7dq4 on the test of
 |---|---|---|---|
 | Direct-mode network (this repository, v1) | 3.2e-2 / 2.3e-1 | 4.1e-2 / 3.6e-1 | 4.2e-2 / 4.7e-1 |
 | arXiv:2607.24960, as published | 8.0e-5 / 6.2e-4 | 1.3e-4 / 1.1e-3 | 1.7e-4 / 1.6e-3 |
-| **Flow-map network** | 3.6e-6 / 2.8e-5 | 6.6e-6 / 5.0e-5 | 1.1e-5 / 7.9e-5 |
-| + 1 refinement | 1.3e-9 / 6.0e-8 | 3.2e-9 / 1.6e-7 | 7.5e-9 / 4.1e-7 |
+| **Standalone network** | 3.7e-6 / 2.8e-5 | 6.7e-6 / 5.1e-5 | 1.1e-5 / 7.9e-5 |
+| Same motion networks with NRSur7dq4's mode fits | 3.6e-6 / 2.8e-5 | 6.6e-6 / 5.0e-5 | 1.1e-5 / 7.9e-5 |
 
-Speed has been measured on a 4-core CPU only: about 36 ms for one waveform and 6 ms per
-waveform in batches of 64, most of it spent on the modes. LALSimulation needs about 12 ms for one
-waveform on one core, so on a CPU this surrogate brings accuracy and derivatives, not speed.
+On a 4-core CPU the standalone network takes about 16 ms for one waveform and 3.4 ms per
+waveform in batches of 64. LALSimulation needs about 12 ms for one waveform on one core.
 
 ```python
 import torch
-from src.dynamics.surrogate import DynamicsSurrogate
+from src.dynamics.standalone import NeuralSurrogate
 
-sur = DynamicsSurrogate.load("runs/flow_map_v1/model.pt", "/path/to/NRSur7dq4_v1.0.h5")
+sur = NeuralSurrogate.load("runs/standalone_v1/model.pt")       # device="cuda" for a GPU
 # (q, χ1x, χ1y, χ1z, χ2x, χ2y, χ2z), spins at t = -4300 M, shape (batch, 7)
 p = torch.tensor([[1.5, 0.1, 0.2, 0.3, 0.0, -0.1, 0.2]], dtype=torch.float64)
-h = sur.modes(p, refinements=0)        # r h_lm / M, shape (batch, 21, 2000), on sur.t
-h = sur.modes(p, refinements=0, omega_ref=0.021)   # spins given at a reference frequency instead
-h_exact = sur.reference_modes(p)       # NRSur7dq4 itself, batched and differentiable
+h = sur.modes(p)                       # r h_lm / M, shape (batch, 21, 2000), on sur.t
+h = sur.modes(p, omega_ref=0.021)      # spins given at a reference frequency instead
 ```
+
+`src/dynamics/surrogate.py` combines the motion networks with NRSur7dq4's own mode fits and, as an option,
+corrects them with its rate equations; it needs the data file and serves as a reference.
 
 Reproduce (every command also takes `--help`; `N=/path/to/NRSur7dq4_v1.0.h5`):
 
 ```bash
 for s in 0 1 2 3; do python scripts/train_flow_map.py data --nrsur $N --out data/flow --seed $s; done
 python scripts/train_flow_map.py train --nrsur $N --data data/flow --out runs/flow_map_v1/model.pt --minutes 30 --chain 0.25
-python scripts/eval_dynamics.py --model runs/flow_map_v1/model.pt --nrsur $N --out runs/flow_map_v1/eval.npz
-python scripts/check_dynamics_gradients.py --model runs/flow_map_v1/model.pt --nrsur $N
-python scripts/bench_dynamics_speed.py --model runs/flow_map_v1/model.pt --nrsur $N   # --device cuda
+python scripts/train_mode_net.py --nrsur $N --data data/flow --files 1 --motion runs/flow_map_v1/model.pt --out runs/standalone_v1/model.pt --minutes 10 --minutes-frequency 2
+python scripts/eval_dynamics.py --model runs/standalone_v1/model.pt --nrsur $N --out runs/standalone_v1/eval.npz
+python scripts/check_dynamics_gradients.py --model runs/standalone_v1/model.pt --nrsur $N
+python scripts/bench_dynamics_speed.py --model runs/standalone_v1/model.pt --nrsur $N   # --device cuda
 python scripts/compare_representations.py --help                                     # paper Table III
 python scripts/compare_dynamics_targets.py --help                                    # paper Table IV
 python scripts/plot_benchmark.py                                                     # paper/benchmark_cdf.png
